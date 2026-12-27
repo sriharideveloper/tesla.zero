@@ -97,7 +97,8 @@ class OpenRouterConfig(BaseModel):
     retry_backoff_seconds: float = Field(default=1.5, ge=0, le=60)
     request_delay_seconds: float = Field(default=0.25, ge=0, le=30)
     temperature: float = Field(default=0.0, ge=0.0, le=2.0)
-    max_tokens: int = Field(default=350, ge=64, le=4096)
+    max_tokens: int = Field(default=400, ge=64, le=4096)
+    reasoning_enabled: bool | None = None
     http_referer: str = ""
     app_title: str = "tesla.zero fault urgency sorter"
 
@@ -229,17 +230,25 @@ def build_user_prompt(msg: FaultMessage) -> str:
     )
 
 
-def build_request_payload(msg: FaultMessage, config: OpenRouterConfig) -> dict[str, Any]:
+def build_request_payload(
+    msg: FaultMessage,
+    config: OpenRouterConfig,
+    *,
+    force_include_reasoning: bool = False,
+) -> dict[str, Any]:
     """Build the OpenRouter chat-completions payload for one message."""
-    return {
+    payload: dict[str, Any] = {
         "model": config.model,
         "temperature": config.temperature,
-        "max_tokens": config.max_tokens,
+        "max_tokens": 1200 if force_include_reasoning else config.max_tokens,
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": build_user_prompt(msg)},
         ],
     }
+    if config.reasoning_enabled is False and not force_include_reasoning:
+        payload["reasoning"] = {"enabled": False}
+    return payload
 
 
 def extract_json_object(content: str) -> str:
@@ -290,6 +299,17 @@ def _is_retryable_error(exc: Exception) -> bool:
     return False
 
 
+class DailyQuotaExceededError(RuntimeError):
+    """Raised when OpenRouter returns a daily free-tier request cap error."""
+
+
+def _read_http_error_body(exc: urllib.error.HTTPError) -> str:
+    try:
+        return exc.read().decode("utf-8", errors="replace")[:300]
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def call_openrouter_for_message(
     msg: FaultMessage,
     config: OpenRouterConfig,
@@ -311,10 +331,15 @@ def call_openrouter_for_message(
     if config.app_title:
         headers["X-Title"] = config.app_title
 
-    payload = build_request_payload(msg, config)
+    force_include_reasoning = False
     last_error: str | None = None
 
     for attempt in range(config.max_retries + 1):
+        payload = build_request_payload(
+            msg,
+            config,
+            force_include_reasoning=force_include_reasoning,
+        )
         try:
             response_json = http_post(
                 config.base_url,
@@ -329,6 +354,26 @@ def call_openrouter_for_message(
             # Invalid model output is recorded without losing the row.
             last_error = sanitize_error(f"invalid_llm_output: {exc}", api_key)
             if attempt < config.max_retries:
+                sleep_fn(config.retry_backoff_seconds * (2**attempt))
+                continue
+            return None, last_error, config.model
+        except urllib.error.HTTPError as exc:
+            body = _read_http_error_body(exc)
+            detail = f"HTTPError {exc.code}: {exc.reason}"
+            if body:
+                detail = f"{detail} | {body}"
+            last_error = sanitize_error(detail, api_key)
+            if exc.code == 429 and "free-models-per-day" in body.lower():
+                raise DailyQuotaExceededError(last_error) from exc
+            if (
+                exc.code == 400
+                and "reasoning is mandatory" in body.lower()
+                and not force_include_reasoning
+                and attempt < config.max_retries
+            ):
+                force_include_reasoning = True
+                continue
+            if attempt < config.max_retries and _is_retryable_error(exc):
                 sleep_fn(config.retry_backoff_seconds * (2**attempt))
                 continue
             return None, last_error, config.model
@@ -457,23 +502,90 @@ def run_batch(
         checkpoint_path.unlink()
 
     results: list[SortedMessageRecord] = []
+    quota_exhausted_msg: str | None = None
+    total = len(messages)
     for idx, msg in enumerate(messages):
         if msg.message_id in completed:
             results.append(completed[msg.message_id])
             continue
 
-        record = classify_message_with_openrouter(
-            msg,
-            config,
-            api_key,
-            http_post=http_post,
-            sleep_fn=sleep_fn,
-        )
+        if quota_exhausted_msg is not None:
+            det = classify_message(msg, config=DEFAULT_RULE_CONFIG)
+            record = SortedMessageRecord(
+                message_id=msg.message_id,
+                received_at=msg.received_at.isoformat(),
+                channel=msg.channel.value,
+                vehicle_model=msg.vehicle_model,
+                service_center=msg.service_center,
+                vehicle_alert_code=msg.vehicle_alert_code.value,
+                model_used=config.model,
+                urgency=det.urgency,
+                fix_path=det.fix_path,
+                priority_rank=det.priority_rank,
+                is_safety_fault=det.is_safety_fault,
+                deterministic_urgency=det.urgency,
+                deterministic_triggers=det.triggered_rules,
+                guardrail_overrode_llm=False,
+                fallback_used=True,
+                needs_manual_review=True,
+                hand_checked_safety_fault=msg.hand_checked_safety_fault,
+                error_message=quota_exhausted_msg,
+            )
+            results.append(record)
+            continue
+
+        try:
+            record = classify_message_with_openrouter(
+                msg,
+                config,
+                api_key,
+                http_post=http_post,
+                sleep_fn=sleep_fn,
+            )
+        except DailyQuotaExceededError as exc:
+            quota_exhausted_msg = f"daily_quota_exceeded: {exc}"
+            print(
+                f"[{idx + 1}/{total}] Stopping live OpenRouter calls: {quota_exhausted_msg}",
+                flush=True,
+            )
+            det = classify_message(msg, config=DEFAULT_RULE_CONFIG)
+            record = SortedMessageRecord(
+                message_id=msg.message_id,
+                received_at=msg.received_at.isoformat(),
+                channel=msg.channel.value,
+                vehicle_model=msg.vehicle_model,
+                service_center=msg.service_center,
+                vehicle_alert_code=msg.vehicle_alert_code.value,
+                model_used=config.model,
+                urgency=det.urgency,
+                fix_path=det.fix_path,
+                priority_rank=det.priority_rank,
+                is_safety_fault=det.is_safety_fault,
+                deterministic_urgency=det.urgency,
+                deterministic_triggers=det.triggered_rules,
+                guardrail_overrode_llm=False,
+                fallback_used=True,
+                needs_manual_review=True,
+                hand_checked_safety_fault=msg.hand_checked_safety_fault,
+                error_message=quota_exhausted_msg,
+            )
+            results.append(record)
+            continue
+
         append_checkpoint(checkpoint_path, record)
         completed[msg.message_id] = record
         results.append(record)
 
-        if config.request_delay_seconds > 0 and idx < len(messages) - 1:
+        if (idx + 1) % 10 == 0 or idx + 1 == total:
+            ok_so_far = sum(1 for r in results if not r.fallback_used)
+            print(
+                f"[{idx + 1}/{total}] last={record.message_id} "
+                f"model={record.model_used} llm={record.llm_urgency} "
+                f"final={record.urgency.value} ok={ok_so_far}/{len(results)}",
+                flush=True,
+            )
+
+        if config.request_delay_seconds > 0 and idx < total - 1:
             sleep_fn(config.request_delay_seconds)
 
     return sort_records(results)

@@ -1,0 +1,23 @@
+{
+  "model_used": "openrouter/free",
+  "total_messages": 300,
+  "counts_by_urgency": {
+    "safety_urgent": 108,
+    "soon": 84,
+    "routine": 108
+  },
+  "counts_by_fix_path": {
+    "immediate_safety_escalation": 108,
+    "priority_service_booking": 84,
+    "standard_queue_booking": 108
+  },
+  "llm_success_count": 36,
+  "fallback_count": 264,
+  "guardrail_override_count": 0,
+  "llm_agreement_with_rules_count": 30,
+  "manual_review_count": 265,
+  "hand_checked_safety_total": 60,
+  "hand_checked_safety_caught": 60,
+  "hand_checked_safety_recall": 1.0,
+  "missed_hand_checked_ids": []
+}
