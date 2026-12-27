@@ -9,3 +9,12 @@ dist/
 build/
 .DS_Store
 Thumbs.db
+
+# Secrets and local environment files
+.env
+.env.*
+!.env.example
+
+# Incremental LLM run checkpoints
+outputs/*checkpoint*.jsonl
+

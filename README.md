@@ -92,12 +92,16 @@ Full outputs are checked in under:
 │   ├── __init__.py
 │   ├── models.py          # Pydantic v2 models, enums, RuleConfig, validators
 │   └── urgency.py         # Deterministic triage rules, decoy guards, CSV loader
-├── triage_batch.py        # CLI runner exporting triaged CSV + summary JSON
+├── triage_batch.py        # CLI runner exporting deterministic triaged CSV + summary JSON
+├── sort_with_openrouter.py # OpenRouter batch sorter (one call/message, checkpoint/resume)
+├── config.json            # OpenRouter model ID ("openrouter/free") and retry settings
+├── .env.example           # Template for local OR_API_KEY (.env is gitignored)
 ├── outputs/
 │   ├── triaged_fault_batch.csv
 │   └── summary.json
 ├── tests/
-│   └── test_urgency_rules.py
+│   ├── test_urgency_rules.py
+│   └── test_openrouter_sorter.py
 ├── pyproject.toml
 └── requirements.txt
 ```
@@ -111,3 +115,17 @@ pip install -r requirements.txt
 pytest -v
 python triage_batch.py
 ```
+
+### Sort all 300 messages via OpenRouter (one call per message)
+
+1. Put your personal OpenRouter key in the `OR_API_KEY` environment variable (or copy `.env.example` to `.env`, which is ignored by `.gitignore` and never committed).
+2. The model ID (`"openrouter/free"`) and retry settings live in [`config.json`](./config.json), not in Python code.
+3. Run a quick smoke test first, then run the full batch (checkpointed in `outputs/openrouter_checkpoint.jsonl` so interrupted runs resume automatically):
+
+```bash
+python sort_with_openrouter.py --limit 5
+python sort_with_openrouter.py
+```
+
+Outputs are written to `outputs/openrouter_triaged_fault_batch.csv` and `outputs/openrouter_summary.json`, with deterministic safety guardrails ensuring an LLM miss can never downgrade a safety alert code or hidden safety fault.
+
