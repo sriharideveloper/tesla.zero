@@ -37,8 +37,8 @@
   },
   "counts_by_slot_type": {
     "service_center_bay": 182,
-    "mobile_service_visit": 60,
     "remote_ota_or_diagnostic": 36,
+    "mobile_service_visit": 60,
     "support_callback": 22
   },
   "counts_by_urgency_and_slot_type": {
@@ -46,16 +46,16 @@
       "service_center_bay": 108
     },
     "soon": {
-      "mobile_service_visit": 36,
-      "remote_ota_or_diagnostic": 28,
+      "remote_ota_or_diagnostic": 26,
+      "mobile_service_visit": 37,
       "support_callback": 16,
-      "service_center_bay": 2
+      "service_center_bay": 3
     },
     "routine": {
-      "mobile_service_visit": 24,
-      "service_center_bay": 72,
-      "remote_ota_or_diagnostic": 8,
-      "support_callback": 6
+      "mobile_service_visit": 23,
+      "support_callback": 6,
+      "service_center_bay": 71,
+      "remote_ota_or_diagnostic": 10
     }
   },
   "counts_by_urgency_and_duration": {
@@ -80,9 +80,9 @@
   "day1_bay_slots_total": 24,
   "day1_bay_slots_used_by_safety": 24,
   "hand_checked_safety_dates": {
-    "2026-11-16": 15,
-    "2026-11-17": 20,
-    "2026-11-18": 21,
-    "2026-11-19": 4
+    "2026-11-16": 17,
+    "2026-11-17": 18,
+    "2026-11-18": 22,
+    "2026-11-19": 3
   }
 }

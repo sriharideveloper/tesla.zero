@@ -63,3 +63,21 @@ def test_two_brake_warnings_tiebreak_puts_older_received_at_first() -> None:
     assert ordered[0]["message_id"] == "MSG-10302"  # 2026-12-09 07:41
     assert ids.index("MSG-10302") < ids.index("MSG-10316")  # 2026-12-10 17:52
     assert ids.index("MSG-10309") < ids.index("MSG-10316")  # 2026-12-09 20:03 < 12-10 17:52
+
+
+def test_overflow_callback_counts_track_uncalled_called_towed() -> None:
+    from queue_logic import compute_callback_counts
+
+    overflow_ids = ["MSG-10100", "MSG-10101", "MSG-10102", "MSG-10103"]
+    status_map = {
+        "MSG-10100": "called",
+        "MSG-10101": "towed",
+        "MSG-10102": "voicemail",
+        "MSG-10103": "uncalled",
+    }
+    counts = compute_callback_counts(status_map, overflow_ids)
+    assert counts == {"uncalled": 1, "called": 1, "towed": 1, "voicemail": 1}
+
+    # Missing IDs default to uncalled
+    counts_default = compute_callback_counts({}, overflow_ids)
+    assert counts_default["uncalled"] == 4

@@ -138,7 +138,7 @@ Outputs are written to `outputs/openrouter_triaged_fault_batch.csv` and `outputs
 Builds directly on our Stage 2 triaged queue and books all **300** messages into [`Open Service Slots, Week of 16-21 November 2026.csv`](./Open%20Service%20Slots,%20Week%20of%2016-21%20November%202026.csv) (**320** open slots total) using the Pydantic-validated [`book_service_slot`](./outputs/tool_schema_book_service_slot.json) OpenRouter tool contract.
 
 ### Booking Rules
-- **Priority order**: `safety_urgent` → `soon` → `routine`, then numerical `message_id` tie-break within each urgency tier.
+- **Priority order**: `safety_urgent` → `soon` → `routine`, then oldest `received_at` first (FIFO, matching the Morning Fault Queue tiebreak), with numerical `message_id` breaking exact timestamp ties.
 - **Slot selection**: closest `slot_date` → compatible `slot_type` (`safety_urgent` strictly `service_center_bay`) → duration preference (`high` → 120m/90m/60m, `medium` → 90m/120m/60m, `standard` → 60m/90m/120m) → earliest `slot_start_time` → numerical `slot_id` tie-break.
 - **Same-day safety capacity**: All **24/24** Monday (`2026-11-16`) `service_center_bay` slots go exclusively to `safety_urgent` faults. The remaining **84** overflow into the earliest next bays (`2026-11-17`–`2026-11-19`) with `same_day_overflow = TRUE` and `interim_action = do_not_drive_or_tow_callback_today`.
 
@@ -180,9 +180,9 @@ Interactive Streamlit page ([`app.py`](./app.py)) unifying our Stage 1–3 urgen
 pip install -r requirements.txt
 streamlit run app.py
 ```
-- [`app.py`](./app.py) — 4-tab Streamlit UI (Queue, Live Paste Box, Weekly Schedule, Safety Report & 18 Acceptance Tests)
-- [`queue_logic.py`](./queue_logic.py) — reusable queue ordering (`received_at` vs `message_id`) and live paste-box placement logic
-- [`tests/test_acceptance_stage4.py`](./tests/test_acceptance_stage4.py) — Stage 4 pytest verification (31 total tests passing)
+- [`app.py`](./app.py) — 4-tab Streamlit UI (Queue, Live Paste Box, Weekly Schedule with editable `st.data_editor` overflow callback worklist + `Uncalled` / `Called` / `Towed` / `Voicemail` metrics, Safety Report & 18 Acceptance Tests)
+- [`queue_logic.py`](./queue_logic.py) — reusable queue ordering (`received_at` vs `message_id`), callback status counters, and live paste-box placement logic
+- [`tests/test_acceptance_stage4.py`](./tests/test_acceptance_stage4.py) — Stage 4 pytest verification (32 total tests passing)
 
 
 

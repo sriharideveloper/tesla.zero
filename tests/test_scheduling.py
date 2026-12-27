@@ -73,12 +73,30 @@ def test_safety_urgent_gets_all_monday_bays_and_never_remote() -> None:
                 assert b.same_day_overflow is False
 
 
-def test_safety_urgent_booked_in_numerical_message_id_order() -> None:
+def test_safety_urgent_queue_and_booking_order_match_received_at() -> None:
+    from queue_logic import order_queue_rows
+
     messages, decisions, slots = _load_fixture()
     bookings, _ = build_schedule(messages, decisions, slots)
-    safety = [b for b in bookings if b.urgency == UrgencyTag.SAFETY_URGENT]
-    nums = [int(b.message_id.split("-")[1]) for b in safety]
-    assert nums == sorted(nums)
+    safety_bookings = [b for b in bookings if b.urgency == UrgencyTag.SAFETY_URGENT]
+
+    queue_rows = [
+        {
+            "message_id": d.message_id,
+            "received_at": d.received_at.isoformat(sep=" "),
+            "priority_rank": d.priority_rank,
+        }
+        for d in decisions
+        if d.urgency == UrgencyTag.SAFETY_URGENT
+    ]
+    expected_queue_order = [r["message_id"] for r in order_queue_rows(queue_rows, tiebreak="received_at")]
+    actual_booking_order = [b.message_id for b in safety_bookings]
+    assert actual_booking_order == expected_queue_order
+
+    # Also verify received_at is strictly non-decreasing across the safety_urgent booking block
+    dec_by_id = {d.message_id: d for d in decisions}
+    timestamps = [dec_by_id[b.message_id].received_at for b in safety_bookings]
+    assert timestamps == sorted(timestamps)
 
 
 def test_harder_safety_jobs_receive_longer_day1_durations() -> None:

@@ -48,8 +48,8 @@ In the source CSV, `hand_checked = TRUE` was only marked on 60 rows (the other 2
 | Urgency | `service_center_bay` | `mobile_service_visit` | `remote_ota_or_diagnostic` | `support_callback` |
 | :--- | ---: | ---: | ---: | ---: |
 | `safety_urgent` | 108 | 0 | 0 | 0 |
-| `soon` | 2 | 36 | 28 | 16 |
-| `routine` | 72 | 24 | 8 | 6 |
+| `soon` | 3 | 37 | 26 | 16 |
+| `routine` | 71 | 23 | 10 | 6 |
 
 ### Bookings by Urgency × Slot Duration (Harder Jobs → Longer Slots)
 
@@ -61,12 +61,12 @@ In the source CSV, `hand_checked = TRUE` was only marked on 60 rows (the other 2
 
 ### Hannah's 60 Hand-Checked Safety Faults — Booked Dates
 
-`2026-11-16`: **15**, `2026-11-17`: **20**, `2026-11-18`: **21**, `2026-11-19`: **4**
+`2026-11-16`: **17**, `2026-11-17`: **18**, `2026-11-18`: **22**, `2026-11-19`: **3**
 
 ---
 
 ## 3. Booking Rules & OpenRouter Tool Contract
 
-- **Priority order**: `safety_urgent` → `soon` → `routine`, then numerical `message_id` tie-break within each tier.
+- **Priority order**: `safety_urgent` → `soon` → `routine`, then oldest `received_at` first (FIFO, matching the Morning Fault Queue tiebreak), with numerical `message_id` breaking exact timestamp ties.
 - **Slot selection order**: closest `slot_date` → compatible `slot_type` (`safety_urgent` strictly `service_center_bay`) → duration preference (`high` → 120m/90m/60m, `medium` → 90m/120m/60m, `standard` → 60m/90m/120m) → earliest `slot_start_time` → numerical `slot_id` tie-break.
 - **Tool schema**: Every booking is executed and Pydantic-validated through [`book_service_slot`](./tool_schema_book_service_slot.json) (`BookingToolExecutor`), preventing double-bookings and blocking incompatible slot types.

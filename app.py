@@ -9,6 +9,8 @@ from datetime import datetime
 import streamlit as st
 
 from queue_logic import (
+    CALLBACK_STATUS_OPTIONS,
+    compute_callback_counts,
     evaluate_pasted_message,
     load_queue_bundle,
     order_queue_rows,
@@ -346,10 +348,39 @@ with tab_schedule:
         )
     st.dataframe(date_table, width="stretch", hide_index=True)
 
-    st.markdown("#### Same-Day Safety Overflow List (84 requiring immediate callback today)")
+    st.markdown("#### Same-Day Safety Overflow Callback Worklist (84 requiring contact today)")
+    overflow_base = [
+        r
+        for r in order_queue_rows(bundle["queue_rows"], tiebreak="received_at")
+        if r["same_day_overflow"]
+    ]
+    overflow_ids = [r["message_id"] for r in overflow_base]
+
+    if "overflow_callback_status" not in st.session_state:
+        st.session_state["overflow_callback_status"] = {mid: "uncalled" for mid in overflow_ids}
+    if "overflow_callback_notes" not in st.session_state:
+        st.session_state["overflow_callback_notes"] = {mid: "" for mid in overflow_ids}
+
+    cb_status_map: dict[str, str] = st.session_state["overflow_callback_status"]
+    cb_notes_map: dict[str, str] = st.session_state["overflow_callback_notes"]
+    for mid in overflow_ids:
+        cb_status_map.setdefault(mid, "uncalled")
+        cb_notes_map.setdefault(mid, "")
+
+    cb_counts = compute_callback_counts(cb_status_map, overflow_ids)
+    cb1, cb2, cb3, cb4, cb5 = st.columns(5)
+    cb1.metric("Overflow Total", len(overflow_ids))
+    cb2.metric("Uncalled", cb_counts["uncalled"])
+    cb3.metric("Called", cb_counts["called"])
+    cb4.metric("Towed", cb_counts["towed"])
+    cb5.metric("Voicemail / Retry", cb_counts["voicemail"])
+
     overflow_rows = [
         {
             "message_id": r["message_id"],
+            "received_at": r["received_at"],
+            "callback_status": cb_status_map[r["message_id"]],
+            "advisor_notes": cb_notes_map[r["message_id"]],
             "vehicle_alert_code": r["vehicle_alert_code"],
             "slot_date": r["slot_date"],
             "slot_time": r["slot_start_time"],
@@ -358,10 +389,60 @@ with tab_schedule:
             "interim_action": r["interim_action"],
             "subject": r["message_subject"],
         }
-        for r in order_queue_rows(bundle["queue_rows"], tiebreak="received_at")
-        if r["same_day_overflow"]
+        for r in overflow_base
     ]
-    st.dataframe(overflow_rows, width="stretch", hide_index=True, height=340)
+
+    edited_rows = st.data_editor(
+        overflow_rows,
+        key="overflow_callback_editor",
+        width="stretch",
+        hide_index=True,
+        height=360,
+        disabled=[
+            "message_id",
+            "received_at",
+            "vehicle_alert_code",
+            "slot_date",
+            "slot_time",
+            "duration_min",
+            "slot_id",
+            "interim_action",
+            "subject",
+        ],
+        column_config={
+            "callback_status": st.column_config.SelectboxColumn(
+                "callback_status",
+                help="Track whether an advisor has contacted or towed this unsafe vehicle today.",
+                options=list(CALLBACK_STATUS_OPTIONS),
+                required=True,
+            ),
+            "advisor_notes": st.column_config.TextColumn(
+                "advisor_notes",
+                help="Optional callback notes (e.g., tow dispatched, customer left voicemail).",
+            ),
+        },
+    )
+
+    changed = False
+    for row in edited_rows:
+        mid = row["message_id"]
+        new_status = row["callback_status"]
+        new_note = row["advisor_notes"]
+        if cb_status_map.get(mid) != new_status:
+            cb_status_map[mid] = new_status
+            changed = True
+        if cb_notes_map.get(mid) != new_note:
+            cb_notes_map[mid] = new_note
+            changed = True
+    if changed:
+        st.rerun()
+
+    st.download_button(
+        "Download callback worklist CSV",
+        data=rows_to_csv_bytes(edited_rows),
+        file_name="safety_overflow_callback_worklist.csv",
+        mime="text/csv",
+    )
 
 with tab_report:
     st.subheader("Comparison vs. Hannah Lindqvist's 60 Hand-Checked Messages")

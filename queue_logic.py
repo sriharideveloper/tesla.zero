@@ -40,6 +40,23 @@ def msg_number(message_id: str) -> int:
         return 999_999
 
 
+CALLBACK_STATUS_OPTIONS: tuple[str, ...] = ("uncalled", "called", "towed", "voicemail")
+
+
+def compute_callback_counts(
+    status_map: dict[str, str],
+    overflow_ids: list[str],
+) -> dict[str, int]:
+    """Count advisor callback statuses across the same-day safety overflow worklist."""
+    counts = {opt: 0 for opt in CALLBACK_STATUS_OPTIONS}
+    for mid in overflow_ids:
+        status = status_map.get(mid, "uncalled")
+        if status not in counts:
+            status = "uncalled"
+        counts[status] += 1
+    return counts
+
+
 def order_queue_rows(rows: list[dict[str, Any]], tiebreak: str = "received_at") -> list[dict[str, Any]]:
     """Order rows with safety_urgent first, then chosen same-urgency tiebreak.
 

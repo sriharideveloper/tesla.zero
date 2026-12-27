@@ -316,14 +316,14 @@ def build_schedule(
     decisions: list[UrgencyDecision],
     slots: list[ServiceSlot],
 ) -> tuple[list[BookingRecord], ScheduleSummary]:
-    """Book all messages in (priority_rank, numerical message_id) order via `book_service_slot`."""
+    """Book all messages in (priority_rank, received_at, numerical message_id) order via `book_service_slot`."""
     messages_by_id = {m.message_id: m for m in messages}
     decisions_by_id = {d.message_id: d for d in decisions}
     executor = BookingToolExecutor(slots, decisions_by_id, messages_by_id)
 
     ordered_decisions = sorted(
         decisions,
-        key=lambda d: (d.priority_rank, _msg_number(d.message_id)),
+        key=lambda d: (d.priority_rank, d.received_at, _msg_number(d.message_id)),
     )
 
     for decision in ordered_decisions:
