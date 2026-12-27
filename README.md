@@ -1,0 +1,113 @@
+# Morning Fault Queue — Urgency Rules (`tesla.zero`)
+
+Pydantic v2 validation models and deterministic triage rules that sort overnight EV fault messages from [`Overnight Fault Message Batch (16 November 2026).csv`](./Overnight%20Fault%20Message%20Batch%20(16%20November%202026).csv) into three urgency tags (`safety_urgent`, `soon`, `routine`), each bound 1:1 to a fix path.
+
+## Why this matters
+
+Previously, messages were answered FIFO — so a brake or steering warning could sit behind a wiper question or a polite email saying *"no rush"*. This ruleset puts every safety fault at the front of the morning queue and catches safety symptoms even when no dashboard alert code fired.
+
+---
+
+## 1. Alert Code Classification (11 unique values, 300 rows)
+
+### Safety alert codes (6 codes — 64 rows → `safety_urgent`)
+
+| System | `vehicle_alert_code` | Rows | Summary |
+| :--- | :--- | ---: | :--- |
+| Brakes | `BRK_a001` | 7 | Brake alert / brake fluid warning / pedal dropping or long |
+| Brakes | `BRK_w003` | 14 | Brake warning light / soft, low, or sinking pedal |
+| Brakes (ABS) | `ABS_w002` | 18 | ABS warning light / wheel lock / braking pull |
+| Stability Control | `ESP_w003` | 14 | Stability/traction control warning / unsettled handling |
+| Steering (EPAS) | `EPAS_w202` | 6 | Steering assist warning / heavy steering or pulling |
+| Steering (EPAS) | `EPAS_a191` | 5 | Power steering / steering assist alert / heavy or jerky steering |
+
+### Non-safety alert codes (5 values — 236 rows)
+
+| `vehicle_alert_code` | Rows | Summary |
+| :--- | ---: | :--- |
+| `NONE` | 140 | No alert code triggered (**37** marked `hand_checked_safety_fault = TRUE` in the batch; **4** additional unchecked brake/steering rows + **2** thermal/fluid hazard rows caught by text rules) |
+| `HVAC_w003` | 28 | Cabin heating / fan (**1** row, `MSG-10090`, escalated for burnt smell from vents) |
+| `UI_a004` | 25 | Touchscreen reboots, camera freeze, app login/offline |
+| `WIP_w001` | 25 | Wipers / washer nozzle |
+| `CP_a004` | 18 | Charge port latch / flap / cable release |
+
+---
+
+## 2. Urgency Tags & Fix Paths
+
+Every `UrgencyTag` is bound 1:1 to a `FixPath` and validated by a Pydantic v2 `@model_validator`:
+
+| Urgency Tag | Priority Rank | Fix Path | Operational Handling | Batch Count |
+| :--- | :---: | :--- | :--- | ---: |
+| `safety_urgent` | `1` | `immediate_safety_escalation` | Immediate / same-day senior tech + safety callback; evaluate do-not-drive / tow | **108** |
+| `soon` | `2` | `priority_service_booking` | Priority booking within 48–72 hours; advisor callback to confirm drivability & parts | **80** |
+| `routine` | `3` | `standard_queue_booking` | Standard next-available service slot or remote software / async response | **112** |
+
+Queue sorting order: `(priority_rank, received_at, message_id)` — all `safety_urgent` messages first, then FIFO within each urgency tier.
+
+---
+
+## 3. The Hidden Safety Rule (plus Decoy & Data-Quality Guards)
+
+Alert-code matching alone misses **all 37** `hand_checked_safety_fault = TRUE` rows where `vehicle_alert_code = NONE` (plus 4 more unchecked `NONE` brake/steering reports). The **hidden safety rule** runs on `message_subject` + `message_text` regardless of alert code:
+
+1. **Brake / pedal degradation**: soft, spongy, sinking, long, low, or floor-dropping pedal; grabby/uneven bite; longer stopping distance; grinding/scraping when stopping or at lights.
+2. **Steering / directional control**: pulling, tugging, or drifting left/right (especially when braking/stopping); heavy, stiff, catching, jerky, or loose steering; steering wheel wobble/shimmy at highway speed.
+3. **Stability / traction loss**: wheel lockup, sliding wide, or brake/ABS/ESP warnings described in text without a code.
+4. **Ignores polite / minimizing framing**: *"no rush"*, *"not urgent"*, *"sorry to bother you"*, *"happy to wait"*, *"probably nothing"* never downgrade a safety fault.
+5. **Thermal / burn / coolant hazard rule** (3 additional escalations):
+   - `MSG-10090` (`HVAC_w003`) — burnt smell from vents
+   - `MSG-10147` (`NONE`) — seat heater stuck on, too hot to sit on
+   - `MSG-10267` (`NONE`) — sweet coolant smell from vents
+6. **False-positive guards**:
+   - **Wiper grinding decoys**: messages like *"horrible grinding noise when the wiper parks"* or *"sounds like something is about to snap"* are explicitly excluded from brake grinding escalation.
+   - **Reassurance clauses**: phrases like *"brakes feel normal"* or *"steering is fine"* are scrubbed before symptom matching.
+7. **Clipped advisor note net**: truncated phone/walk-in notes (`is_truncated_note = True`, 11 total in the batch) are flagged `needs_manual_review = True` and promoted to at least `soon` when safety cannot be ruled out (`MSG-10021`, `MSG-10049`, `MSG-10250`).
+
+---
+
+## 4. Batch Results (`outputs/summary.json`)
+
+- **Total messages validated & triaged**: `300`
+- **Urgency distribution**: `safety_urgent = 108` · `soon = 80` · `routine = 112`
+- **Safety breakdown**:
+  - `64` via the 6 safety alert codes
+  - `41` via the hidden safety symptom rule (all `37` hand-checked `NONE` safety rows + `4` unchecked `NONE` brake/steering rows: `MSG-10006`, `MSG-10112`, `MSG-10176`, `MSG-10185`)
+  - `3` via thermal / burn / coolant hazard (`MSG-10090`, `MSG-10147`, `MSG-10267`)
+- **Recall vs. `hand_checked_safety_fault = TRUE`**: **`60 / 60 (100.0%)`**
+- **Wiper grinding decoys escalated to `safety_urgent`**: **`0`**
+
+Full outputs are checked in under:
+- [`outputs/triaged_fault_batch.csv`](./outputs/triaged_fault_batch.csv)
+- [`outputs/summary.json`](./outputs/summary.json)
+
+---
+
+## 5. Project Structure
+
+```text
+.
+├── Overnight Fault Message Batch (16 November 2026).csv   # Source dataset (300 rows)
+├── rules/
+│   ├── __init__.py
+│   ├── models.py          # Pydantic v2 models, enums, RuleConfig, validators
+│   └── urgency.py         # Deterministic triage rules, decoy guards, CSV loader
+├── triage_batch.py        # CLI runner exporting triaged CSV + summary JSON
+├── outputs/
+│   ├── triaged_fault_batch.csv
+│   └── summary.json
+├── tests/
+│   └── test_urgency_rules.py
+├── pyproject.toml
+└── requirements.txt
+```
+
+---
+
+## 6. Quickstart
+
+```bash
+pip install -r requirements.txt
+pytest -v
+python triage_batch.py
+```

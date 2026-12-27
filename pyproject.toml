@@ -1,0 +1,18 @@
+[project]
+name = "tesla-zero-fault-urgency"
+version = "0.1.0"
+description = "Pydantic-validated urgency rules and triage queue for overnight EV fault messages."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
