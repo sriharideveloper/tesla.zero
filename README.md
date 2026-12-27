@@ -160,4 +160,29 @@ pytest -v
 - [`outputs/tool_schema_book_service_slot.json`](./outputs/tool_schema_book_service_slot.json)
 - [`tests/test_scheduling.py`](./tests/test_scheduling.py)
 
+---
+
+## 8. Stage 4 — Morning Fault Queue Page (Streamlit)
+
+Interactive Streamlit page ([`app.py`](./app.py)) unifying our Stage 1–3 urgency rules, fix paths, weekly service schedule, safety comparison report, and a live paste box for testing any incoming message.
+
+### Same-Urgency Tiebreak
+- **Default**: **oldest `received_at` first (FIFO)** so when two brake warnings are both `safety_urgent`, the driver waiting longest ranks higher — e.g. in [`Acceptance Test Messages for the Morning Queue Page.csv`](./Acceptance%20Test%20Messages%20for%20the%20Morning%20Queue%20Page.csv), **`MSG-10302`** (`2026-12-09 07:41`, `BRK_w003`) appears above **`MSG-10316`** (`2026-12-10 17:52`, `BRK_a001`).
+- Optional toggle in the UI lets reviewers switch to numerical `message_id` ordering.
+
+### Acceptance Tests & Hidden Brake Message (`MSG-10309`)
+- **All 18 acceptance test messages validated**: **`7 / 7 (100.0%)`** recall on `hand_checked_safety_fault = TRUE`.
+- **`MSG-10309`** (*"Lovely Tahoe trip thank you... pedal goes further down... faint grinding when I come to a full stop. No rush at all!"*, `vehicle_alert_code = NONE`) is caught by the hidden safety rule with both `brake_pedal_soft_spongy_sinking` and `brake_grinding_at_stop`, tagged **`safety_urgent`** → `immediate_safety_escalation`, and placed inside the top `safety_urgent` block.
+- Angry non-safety messages (`MSG-10301`, `MSG-10305`, `MSG-10312`) are routed to **`soon`**, never falsely escalated to `safety_urgent`.
+
+### Launch the Morning Fault Queue
+```bash
+pip install -r requirements.txt
+streamlit run app.py
+```
+- [`app.py`](./app.py) — 4-tab Streamlit UI (Queue, Live Paste Box, Weekly Schedule, Safety Report & 18 Acceptance Tests)
+- [`queue_logic.py`](./queue_logic.py) — reusable queue ordering (`received_at` vs `message_id`) and live paste-box placement logic
+- [`tests/test_acceptance_stage4.py`](./tests/test_acceptance_stage4.py) — Stage 4 pytest verification (31 total tests passing)
+
+
 

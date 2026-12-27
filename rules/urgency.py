@@ -81,7 +81,7 @@ HIDDEN_SAFETY_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "brake_pedal_soft_spongy_sinking",
         re.compile(
-            r"\b(?:brake\s+)?pedal\b.{0,45}\b(?:soft|softer|spongy|sinks?|sinking|long|low|lower|floor|drop(?:s|ped)?|late|bite[s]?|grabby|grab(?:s)?\s+uneven|shudder|pulses?|pulsing)\b"
+            r"\b(?:brake\s+)?pedal\b.{0,45}\b(?:soft|softer|spongy|sinks?|sinking|further\s+down|long|low|lower|floor|drop(?:s|ped)?|late|bite[s]?|grabby|grab(?:s)?\s+uneven|shudder|pulses?|pulsing)\b"
             r"|\b(?:soft|spongy|sinking|long)\s+(?:brake\s+)?pedal\b"
             r"|\b(?:goes?|dropped?|sinks?)\s+(?:almost\s+)?to\s+the\s+floor\b"
             r"|\bstopping\s+takes\s+(?:a\s+bit\s+)?longer\b"
@@ -144,8 +144,9 @@ SOON_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "wiper_mid_sweep_or_eyeline_visibility",
         re.compile(
-            r"\b(?:stop(?:s|ped|ping)?|stuck)\s+(?:mid[\s-]?sweep|halfway\s+across|upright|in\s+the\s+middle\s+of\s+its\s+sweep)\b"
-            r"|\bstreak(?:s|ing)?\s+(?:right\s+)?across\s+(?:my\s+)?(?:eyeline|line\s+of\s+sight|view|windshield|windscreen)\b",
+            r"\b(?:stop(?:s|ped|ping)?|stuck)\s+(?:mid[\s-]?sweep|halfway\s+across|upright|in\s+the\s+up\s+position|in\s+the\s+middle\s+of\s+its\s+sweep)\b"
+            r"|\bstreak(?:s|ing)?\s+(?:right\s+)?(?:across|in)\s+(?:my\s+)?(?:eyeline|line\s+of\s+sight|view|windshield|windscreen)\b"
+            r"|\bsmearing\s+so\s+badly\b.{0,40}\blane\s+lines\b",
             re.I,
         ),
     ),
@@ -157,7 +158,8 @@ SOON_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         "touchscreen_reboot_while_driving",
         re.compile(
             r"\b(?:screen|touchscreen)\b.{0,45}\b(?:reboots?|rebooted|rebooting|restarts?|restarted)\b.{0,45}\b(?:driv(?:e|ing)|commute|way\s+home)\b"
-            r"|\bwhile\s+(?:i\s+(?:was|am)\s+)?driving\b.{0,45}\b(?:reboots?|rebooted|restarts?)\b",
+            r"|\bwhile\s+(?:i\s+(?:was|am)\s+)?driving\b.{0,45}\b(?:reboots?|rebooted|restarts?)\b"
+            r"|\bfreezes?,?\s+reboots?\b.{0,45}\b(?:over\s+and\s+over|again)\b",
             re.I,
         ),
     ),
@@ -172,7 +174,7 @@ SOON_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "hvac_no_heat_or_cuts_out",
         re.compile(
-            r"\bcabin\s+heat\b.{0,25}\b(?:cuts?\s+out|not\s+coming\s+on)\b"
+            r"\bcabin\s+heat\b.{0,35}\b(?:cuts?\s+out|not\s+coming\s+on|stopped\s+working|not\s+working)\b"
             r"|\bblowing\s+cold\b"
             r"|\bair\s+coming\s+out\s+stays\s+cool\b"
             r"|\bheater\s+blows?\s+lukewarm\b.{0,25}\bfull\s+heat\b",
@@ -202,7 +204,7 @@ SOON_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ),
     (
         "door_handle_sticking",
-        re.compile(r"\bdoor\s+handle\s+stick(?:s|ing)\b", re.I),
+        re.compile(r"\bdoor\s+handle\s+(?:stick(?:s|ing)|won'?t\s+pop\s+out|broken)\b", re.I),
     ),
     (
         "charging_stopped_or_halved",

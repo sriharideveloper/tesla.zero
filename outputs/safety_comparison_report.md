@@ -40,24 +40,24 @@ In the source CSV, `hand_checked = TRUE` was only marked on 60 rows (the other 2
 | Urgency | Mon 11-16 | Tue 11-17 | Wed 11-18 | Thu 11-19 | Fri 11-20 | Sat 11-21 | Total |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `safety_urgent` | 24 | 34 | 42 | 8 | 0 | 0 | **108** |
-| `soon` | 24 | 28 | 24 | 4 | 0 | 0 | **80** |
-| `routine` | 0 | 0 | 0 | 54 | 58 | 0 | **112** |
+| `soon` | 24 | 28 | 24 | 6 | 0 | 0 | **82** |
+| `routine` | 0 | 0 | 0 | 52 | 58 | 0 | **110** |
 
 ### Bookings by Urgency × Slot Type
 
 | Urgency | `service_center_bay` | `mobile_service_visit` | `remote_ota_or_diagnostic` | `support_callback` |
 | :--- | ---: | ---: | ---: | ---: |
 | `safety_urgent` | 108 | 0 | 0 | 0 |
-| `soon` | 1 | 36 | 27 | 16 |
-| `routine` | 73 | 24 | 9 | 6 |
+| `soon` | 2 | 36 | 28 | 16 |
+| `routine` | 72 | 24 | 8 | 6 |
 
 ### Bookings by Urgency × Slot Duration (Harder Jobs → Longer Slots)
 
 | Urgency | `120m` | `90m` | `60m` |
 | :--- | ---: | ---: | ---: |
 | `safety_urgent` | 18 | 21 | 69 |
-| `soon` | 2 | 10 | 68 |
-| `routine` | 4 | 12 | 96 |
+| `soon` | 2 | 11 | 69 |
+| `routine` | 4 | 11 | 95 |
 
 ### Hannah's 60 Hand-Checked Safety Faults — Booked Dates
 

@@ -7,8 +7,8 @@
   "duplicate_slot_bookings": 0,
   "counts_by_urgency": {
     "safety_urgent": 108,
-    "soon": 80,
-    "routine": 112
+    "soon": 82,
+    "routine": 110
   },
   "counts_by_slot_date": {
     "2026-11-16": 48,
@@ -28,10 +28,10 @@
       "2026-11-16": 24,
       "2026-11-17": 28,
       "2026-11-18": 24,
-      "2026-11-19": 4
+      "2026-11-19": 6
     },
     "routine": {
-      "2026-11-19": 54,
+      "2026-11-19": 52,
       "2026-11-20": 58
     }
   },
@@ -47,14 +47,14 @@
     },
     "soon": {
       "mobile_service_visit": 36,
-      "remote_ota_or_diagnostic": 27,
+      "remote_ota_or_diagnostic": 28,
       "support_callback": 16,
-      "service_center_bay": 1
+      "service_center_bay": 2
     },
     "routine": {
       "mobile_service_visit": 24,
-      "service_center_bay": 73,
-      "remote_ota_or_diagnostic": 9,
+      "service_center_bay": 72,
+      "remote_ota_or_diagnostic": 8,
       "support_callback": 6
     }
   },
@@ -66,13 +66,13 @@
     },
     "soon": {
       "120": 2,
-      "60": 68,
-      "90": 10
+      "60": 69,
+      "90": 11
     },
     "routine": {
       "120": 4,
-      "60": 96,
-      "90": 12
+      "60": 95,
+      "90": 11
     }
   },
   "safety_same_day_booked": 24,

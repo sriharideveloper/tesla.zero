@@ -2,21 +2,21 @@
   "total_messages": 300,
   "counts_by_urgency": {
     "safety_urgent": 108,
-    "soon": 80,
-    "routine": 112
+    "soon": 82,
+    "routine": 110
   },
   "counts_by_fix_path": {
     "immediate_safety_escalation": 108,
-    "priority_service_booking": 80,
-    "standard_queue_booking": 112
+    "priority_service_booking": 82,
+    "standard_queue_booking": 110
   },
   "counts_by_primary_trigger": {
     "hidden_safety_symptom": 41,
     "safety_alert_code": 64,
     "hazard_or_thermal_risk": 3,
-    "soon_alert_or_symptom": 77,
+    "soon_alert_or_symptom": 79,
     "truncated_note_review": 3,
-    "routine_default": 112
+    "routine_default": 110
   },
   "counts_by_alert_code": {
     "NONE": 140,
