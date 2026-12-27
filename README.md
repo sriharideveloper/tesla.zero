@@ -133,6 +133,8 @@ Outputs are written to `outputs/openrouter_triaged_fault_batch.csv` and `outputs
 
 ## 7. Stage 3 — Weekly Service Schedule & Safety Comparison Report
 
+> **Key Stage 3 Claude Code prompt:** *"Build Stage 3 in `tesla.zero`: book all 300 tagged fault messages into `Open Service Slots, Week of 16-21 November 2026.csv` via a Pydantic `book_service_slot` OpenRouter tool (`safety_urgent` → `soon` → `routine`, numerical `message_id`/`slot_id` tie-breaks, longer durations for harder jobs, all 24 Monday `service_center_bay` slots to `safety_urgent` with overflow flagged `do_not_drive_or_tow_callback_today`), prevent double-booking, compare against Hannah Lindqvist's 60 hand-checked messages (plus the code-only baseline and live OpenRouter sample), add pytest tests, and push to GitHub."*
+
 Builds directly on our Stage 2 triaged queue and books all **300** messages into [`Open Service Slots, Week of 16-21 November 2026.csv`](./Open%20Service%20Slots,%20Week%20of%2016-21%20November%202026.csv) (**320** open slots total) using the Pydantic-validated [`book_service_slot`](./outputs/tool_schema_book_service_slot.json) OpenRouter tool contract.
 
 ### Booking Rules
