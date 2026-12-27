@@ -1,0 +1,44 @@
+{
+  "type": "function",
+  "function": {
+    "name": "book_service_slot",
+    "description": "Reserve one open service slot for a triaged fault message. Enforces no double-booking, slot-type compatibility (safety_urgent faults must use service_center_bay), and same-day overflow interim safety guidance.",
+    "parameters": {
+      "additionalProperties": false,
+      "description": "Tool-call arguments schema exposed to OpenRouter models as `book_service_slot`.",
+      "properties": {
+        "message_id": {
+          "description": "Fault message identifier being booked (e.g., MSG-10003).",
+          "pattern": "^MSG-\\d{5}$",
+          "title": "Message Id",
+          "type": "string"
+        },
+        "slot_id": {
+          "description": "Open service slot identifier to reserve (e.g., SLOT-0005).",
+          "pattern": "^SLOT-\\d{4}$",
+          "title": "Slot Id",
+          "type": "string"
+        },
+        "booking_reason": {
+          "description": "Short justification covering urgency, slot type, and duration choice.",
+          "minLength": 5,
+          "title": "Booking Reason",
+          "type": "string"
+        },
+        "interim_action": {
+          "default": "none",
+          "description": "Required same-day safety guidance when a safety_urgent fault overflows 2026-11-16 capacity (e.g., 'do_not_drive_or_tow_callback_today').",
+          "title": "Interim Action",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message_id",
+        "slot_id",
+        "booking_reason"
+      ],
+      "title": "BookServiceSlotArgs",
+      "type": "object"
+    }
+  }
+}

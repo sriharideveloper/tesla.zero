@@ -129,3 +129,33 @@ python sort_with_openrouter.py
 
 Outputs are written to `outputs/openrouter_triaged_fault_batch.csv` and `outputs/openrouter_summary.json`, with deterministic safety guardrails ensuring an LLM miss can never downgrade a safety alert code or hidden safety fault.
 
+---
+
+## 7. Stage 3 — Weekly Service Schedule & Safety Comparison Report
+
+Builds directly on our Stage 2 triaged queue and books all **300** messages into [`Open Service Slots, Week of 16-21 November 2026.csv`](./Open%20Service%20Slots,%20Week%20of%2016-21%20November%202026.csv) (**320** open slots total) using the Pydantic-validated [`book_service_slot`](./outputs/tool_schema_book_service_slot.json) OpenRouter tool contract.
+
+### Booking Rules
+- **Priority order**: `safety_urgent` → `soon` → `routine`, then numerical `message_id` tie-break within each urgency tier.
+- **Slot selection**: closest `slot_date` → compatible `slot_type` (`safety_urgent` strictly `service_center_bay`) → duration preference (`high` → 120m/90m/60m, `medium` → 90m/120m/60m, `standard` → 60m/90m/120m) → earliest `slot_start_time` → numerical `slot_id` tie-break.
+- **Same-day safety capacity**: All **24/24** Monday (`2026-11-16`) `service_center_bay` slots go exclusively to `safety_urgent` faults. The remaining **84** overflow into the earliest next bays (`2026-11-17`–`2026-11-19`) with `same_day_overflow = TRUE` and `interim_action = do_not_drive_or_tow_callback_today`.
+
+### Results Summary
+- **Booked**: `300 / 300` (`0` unbooked, `0` double-bookings, `20` open slots left over for walk-ins)
+- **Safety comparison vs. Hannah Lindqvist's 60 hand-checked messages**:
+  - Alert-codes-only baseline: **`23 / 60 (38.3%)`** — misses **37**
+  - Full Pydantic rules (codes + hidden safety + thermal/hazard): **`60 / 60 (100.0%)`** — misses **0**
+
+### Stage 3 Files & Quickstart
+```bash
+python build_schedule.py
+pytest -v
+```
+- [`scheduling/models.py`](./scheduling/models.py) & [`scheduling/scheduler.py`](./scheduling/scheduler.py) — Pydantic slot/booking models, `BOOK_SERVICE_SLOT_TOOL`, `BookingToolExecutor`, mocked OpenRouter tool-call loop
+- [`build_schedule.py`](./build_schedule.py) — CLI runner exporting schedule + safety comparison report
+- [`outputs/service_schedule.csv`](./outputs/service_schedule.csv) & [`outputs/schedule_summary.json`](./outputs/schedule_summary.json)
+- [`outputs/safety_comparison_report.md`](./outputs/safety_comparison_report.md) & [`outputs/safety_comparison_summary.json`](./outputs/safety_comparison_summary.json)
+- [`outputs/tool_schema_book_service_slot.json`](./outputs/tool_schema_book_service_slot.json)
+- [`tests/test_scheduling.py`](./tests/test_scheduling.py)
+
+
