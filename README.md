@@ -184,5 +184,13 @@ streamlit run app.py
 - [`queue_logic.py`](./queue_logic.py) — reusable queue ordering (`received_at` vs `message_id`), callback status counters, and live paste-box placement logic
 - [`tests/test_acceptance_stage4.py`](./tests/test_acceptance_stage4.py) — Stage 4 pytest verification (32 total tests passing)
 
+---
+
+## 9. Executive Presentation Deck
+
+Self-contained animated 11-slide HTML deck (zero external dependencies, keyboard `←`/`→` navigation) combining the executive storytelling structure of the DoorDash diagnostic deck and the visual product rhythm of the Shopify analytics deck:
+
+- [`presentation/tesla_zero_morning_fault_queue_deck.html`](./presentation/tesla_zero_morning_fault_queue_deck.html) — covers the problem (`#299/300` brake fault behind 191 non-safety messages), real driver quotes, the **38% → 100%** recall jump vs. Hannah's 60 hand-checked messages, 5-step flow, 300-row breakdown, weekly schedule (`24/24` Monday bays, 20-slot walk-in buffer), the two real-world traps (`received_at` FIFO + `84`-car callback worklist), live Streamlit preview (`MSG-10309`), key lessons, and Now / Next / Later roadmap.
+
 
 

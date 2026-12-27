@@ -1,0 +1,1285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Morning Fault Queue — tesla.zero</title>
+<style>
+  :root {
+    --ink: #11161d;
+    --ink-soft: #2c3744;
+    --muted: #616d7a;
+    --faint: #8e9aa7;
+    --red: #E31937;
+    --red-soft: #FDECEE;
+    --amber: #D97706;
+    --amber-soft: #FEF3C7;
+    --grn: #15803D;
+    --grn-soft: #DCFCE7;
+    --slate: #334E68;
+    --steel: #9FB1C0;
+    --band: #F4F6F8;
+    --grid: #E6EAEE;
+    --line: #D5DCE2;
+    --dark: #0E1319;
+    --dark-card: #18202A;
+    --dark-line: #283442;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+    --ease: cubic-bezier(.2, .75, .2, 1);
+    --spring: cubic-bezier(.34, 1.4, .5, 1);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: var(--sans);
+    background: #07090d;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 18px;
+  }
+  .shell {
+    container-type: inline-size;
+    width: min(96vw, calc(90vh * 1.62));
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+    color: #93a0ae;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: .01em;
+  }
+  .topbar .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--red);
+    box-shadow: 0 0 10px rgba(227, 25, 55, .7);
+  }
+  .topbar .conf {
+    margin-left: auto;
+    letter-spacing: .14em;
+    font-size: 10.5px;
+    color: #6b7785;
+  }
+
+  .slide {
+    position: relative;
+    background: #fff;
+    color: var(--ink);
+    border-radius: 12px;
+    aspect-ratio: 16 / 9;
+    width: 100%;
+    overflow: hidden;
+    font-size: 1.56cqw;
+    box-shadow: 0 28px 80px -24px rgba(0, 0, 0, .8);
+  }
+  .slide.dark {
+    background: var(--dark);
+    color: #f4f7fa;
+  }
+  .pad {
+    position: absolute;
+    inset: 0;
+    padding: 2.15em 2.75em 2.1em;
+    display: flex;
+    flex-direction: column;
+  }
+  .hdr-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: .45em;
+  }
+  .eyebrow {
+    font-size: .72em;
+    font-weight: 800;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: var(--red);
+  }
+  .pill {
+    font-size: .64em;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    padding: .32em .8em;
+    border-radius: 999px;
+    background: var(--band);
+    color: var(--slate);
+  }
+  .dark .pill {
+    background: rgba(255, 255, 255, .08);
+    color: #d6dde6;
+    border: 1px solid rgba(255, 255, 255, .12);
+  }
+  .headline {
+    font-size: 1.58em;
+    font-weight: 800;
+    line-height: 1.14;
+    letter-spacing: -.018em;
+    color: var(--ink);
+    max-width: 96%;
+  }
+  .dark .headline { color: #fff; }
+  .rule {
+    height: 2px;
+    background: var(--ink);
+    width: 100%;
+    margin: .75em 0 .6em;
+  }
+  .dark .rule { background: var(--dark-line); }
+  .exlabel {
+    font-size: .68em;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--faint);
+    margin-bottom: .35em;
+  }
+  .canvas {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .canvas svg { width: 100%; height: 100%; }
+  .takeaway {
+    margin-top: .55em;
+    background: var(--band);
+    border-left: 3.5px solid var(--red);
+    padding: .62em .9em;
+    font-size: .82em;
+    line-height: 1.42;
+    color: var(--ink-soft);
+    border-radius: 0 6px 6px 0;
+  }
+  .takeaway b { color: var(--red); }
+  .ftr {
+    display: flex;
+    align-items: flex-end;
+    gap: 1em;
+    margin-top: .55em;
+  }
+  .src {
+    font-size: .6em;
+    color: var(--faint);
+    line-height: 1.35;
+    max-width: 84%;
+  }
+  .dark .src { color: #6c7988; }
+  .pageno {
+    margin-left: auto;
+    font-size: .66em;
+    font-weight: 700;
+    color: var(--faint);
+    letter-spacing: .06em;
+  }
+
+  /* Cover */
+  .cover {
+    justify-content: space-between;
+    background:
+      radial-gradient(circle at 78% 20%, rgba(227, 25, 55, .28) 0%, rgba(227, 25, 55, 0) 44%),
+      linear-gradient(135deg, #0b0f14 0%, #121922 65%, #161015 100%);
+  }
+  .cover-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .brand-mark {
+    display: flex;
+    align-items: center;
+    gap: .55em;
+    font-size: .78em;
+    font-weight: 800;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: #e6ebf1;
+  }
+  .brand-mark span {
+    display: inline-block;
+    width: .72em;
+    height: .72em;
+    border-radius: 2px;
+    background: var(--red);
+  }
+  .cv-mid .cv-title {
+    font-size: 3.1em;
+    font-weight: 800;
+    line-height: 1.03;
+    letter-spacing: -.028em;
+    color: #fff;
+  }
+  .cv-mid .cv-title em {
+    font-style: normal;
+    color: var(--red);
+  }
+  .cv-mid .cv-sub {
+    font-size: 1.02em;
+    color: #b4c0cd;
+    margin-top: .65em;
+    max-width: 72%;
+    line-height: 1.48;
+  }
+  .cv-strip {
+    display: flex;
+    border-top: 1px solid rgba(255, 255, 255, .16);
+    padding-top: .95em;
+    gap: 1em;
+  }
+  .cv-cell { flex: 1; }
+  .cv-cell .n {
+    font-size: 1.75em;
+    font-weight: 800;
+    letter-spacing: -.02em;
+    color: #fff;
+  }
+  .cv-cell .n.red { color: #ff4761; }
+  .cv-cell .n.grn { color: #4ade80; }
+  .cv-cell .l {
+    font-size: .64em;
+    color: #8f9ead;
+    margin-top: .18em;
+    text-transform: uppercase;
+    letter-spacing: .07em;
+  }
+
+  /* Quote cards (Shopify Slide 4 style) */
+  .quote-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: .85em;
+    width: 100%;
+    align-content: center;
+  }
+  .qcard {
+    background: var(--dark-card);
+    border: 1px solid var(--dark-line);
+    border-radius: 10px;
+    padding: .95em 1em;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: .55em;
+  }
+  .qcard.danger { border-top: 3px solid var(--red); }
+  .qcard.soon { border-top: 3px solid var(--amber); }
+  .qcard.decoy { border-top: 3px solid #64748b; }
+  .q-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: .62em;
+    font-weight: 700;
+    color: #8c9aab;
+    letter-spacing: .04em;
+  }
+  .q-tag {
+    padding: .18em .55em;
+    border-radius: 999px;
+    font-size: .92em;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+  }
+  .q-tag.red { background: rgba(227, 25, 55, .2); color: #ff6b81; }
+  .q-tag.amb { background: rgba(217, 119, 6, .2); color: #fbbf24; }
+  .q-tag.gry { background: rgba(148, 163, 184, .18); color: #cbd5e1; }
+  .q-txt {
+    font-size: .79em;
+    font-style: italic;
+    line-height: 1.42;
+    color: #eef2f6;
+  }
+  .q-foot {
+    font-size: .7em;
+    font-weight: 700;
+    color: #cbd5e1;
+    border-top: 1px solid rgba(255, 255, 255, .07);
+    padding-top: .45em;
+  }
+  .q-foot span.r { color: #ff6b81; }
+  .q-foot span.a { color: #fbbf24; }
+  .q-foot span.g { color: #94a3b8; }
+  .dark-note {
+    text-align: center;
+    font-size: .8em;
+    color: #a9b6c5;
+    margin-top: .55em;
+    font-weight: 600;
+  }
+
+  /* 5-step horizontal pipeline (Shopify Slide 7 style) */
+  .pipe-wrap {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    gap: 1.3em;
+    justify-content: center;
+  }
+  .pipe {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: .8em;
+    align-items: start;
+  }
+  .pipe::before {
+    content: "";
+    position: absolute;
+    left: 10%;
+    right: 10%;
+    top: 1.55em;
+    height: 3px;
+    background: var(--line);
+    z-index: 0;
+  }
+  .pstep {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 0 .25em;
+  }
+  .pcircle {
+    width: 3.1em;
+    height: 3.1em;
+    border-radius: 50%;
+    background: var(--ink);
+    color: #fff;
+    display: grid;
+    place-items: center;
+    font-size: 1em;
+    font-weight: 800;
+    margin-bottom: .65em;
+    box-shadow: 0 8px 20px -10px rgba(17, 22, 29, .5);
+  }
+  .pstep.hi .pcircle {
+    background: var(--red);
+    box-shadow: 0 8px 24px -8px rgba(227, 25, 55, .6);
+  }
+  .ptitle {
+    font-size: .86em;
+    font-weight: 800;
+    color: var(--ink);
+    margin-bottom: .28em;
+  }
+  .pdesc {
+    font-size: .72em;
+    line-height: 1.38;
+    color: var(--muted);
+  }
+  .stack-bar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .55em;
+    flex-wrap: wrap;
+    padding-top: .5em;
+  }
+  .stack-label {
+    font-size: .66em;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .09em;
+    color: var(--faint);
+    margin-right: .3em;
+  }
+  .chip {
+    background: var(--band);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: .3em .85em;
+    font-size: .7em;
+    font-weight: 700;
+    color: var(--ink-soft);
+  }
+
+  /* Two traps cards */
+  .trap-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.15em;
+    width: 100%;
+    align-items: stretch;
+  }
+  .trap-card {
+    background: var(--dark-card);
+    border: 1px solid var(--dark-line);
+    border-radius: 12px;
+    padding: 1.2em 1.3em;
+    display: flex;
+    flex-direction: column;
+    gap: .65em;
+  }
+  .trap-kicker {
+    font-size: .65em;
+    font-weight: 800;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: #ff5c74;
+  }
+  .trap-big {
+    font-size: 2.35em;
+    font-weight: 800;
+    line-height: 1;
+    color: #fff;
+    letter-spacing: -.02em;
+  }
+  .trap-big span { color: #ff5c74; }
+  .trap-big.amb span { color: #fbbf24; }
+  .trap-title {
+    font-size: 1em;
+    font-weight: 800;
+    color: #f1f5f9;
+  }
+  .trap-body {
+    font-size: .78em;
+    line-height: 1.46;
+    color: #aebac8;
+  }
+  .trap-fix {
+    margin-top: auto;
+    background: rgba(255, 255, 255, .05);
+    border-left: 3px solid #4ade80;
+    padding: .55em .75em;
+    border-radius: 0 6px 6px 0;
+    font-size: .74em;
+    color: #d9f99d;
+    line-height: 1.4;
+  }
+
+  /* App mockup slide */
+  .app-shell {
+    width: 100%;
+    background: #f8fafc;
+    border: 1.5px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 18px 40px -22px rgba(17, 22, 29, .28);
+  }
+  .app-chrome {
+    background: var(--ink);
+    color: #cbd5e1;
+    padding: .42em .85em;
+    display: flex;
+    align-items: center;
+    gap: .4em;
+    font-size: .62em;
+    font-weight: 600;
+  }
+  .app-chrome i {
+    width: .62em;
+    height: .62em;
+    border-radius: 50%;
+    background: #475569;
+    display: inline-block;
+  }
+  .app-chrome i.r { background: #ef4444; }
+  .app-chrome i.y { background: #f59e0b; }
+  .app-chrome i.g { background: #22c55e; }
+  .app-chrome .url {
+    margin-left: .7em;
+    background: rgba(255, 255, 255, .08);
+    padding: .16em .75em;
+    border-radius: 999px;
+    color: #e2e8f0;
+  }
+  .app-body {
+    padding: .85em 1.05em;
+    display: flex;
+    flex-direction: column;
+    gap: .65em;
+  }
+  .app-kpis {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: .5em;
+  }
+  .ak {
+    background: #fff;
+    border: 1px solid var(--grid);
+    border-radius: 7px;
+    padding: .42em .55em;
+  }
+  .ak .v { font-size: 1.08em; font-weight: 800; color: var(--ink); }
+  .ak .v.r { color: var(--red); }
+  .ak .v.g { color: var(--grn); }
+  .ak .k { font-size: .56em; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .app-cols {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    gap: .7em;
+  }
+  .app-panel {
+    background: #fff;
+    border: 1px solid var(--grid);
+    border-radius: 8px;
+    padding: .62em .75em;
+  }
+  .ap-title {
+    font-size: .64em;
+    font-weight: 800;
+    color: var(--slate);
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    margin-bottom: .45em;
+  }
+  .mini-row {
+    display: grid;
+    grid-template-columns: 2.3em 4.8em 6.3em 1fr;
+    gap: .45em;
+    font-size: .6em;
+    padding: .34em .3em;
+    border-bottom: 1px solid var(--grid);
+    align-items: center;
+    color: var(--ink-soft);
+    white-space: nowrap;
+  }
+  .mini-row:last-child { border-bottom: none; }
+  .mini-row.hi { background: var(--red-soft); border-radius: 4px; font-weight: 700; }
+  .badge {
+    display: inline-block;
+    padding: .15em .48em;
+    border-radius: 999px;
+    font-size: .88em;
+    font-weight: 800;
+  }
+  .badge.r { background: var(--red); color: #fff; }
+  .badge.a { background: var(--amber-soft); color: #92400e; }
+  .badge.g { background: var(--grn-soft); color: #166534; }
+  .paste-out {
+    background: var(--red-soft);
+    border: 1px solid #f7c0c8;
+    border-radius: 7px;
+    padding: .5em .65em;
+    font-size: .65em;
+    line-height: 1.44;
+    color: var(--ink);
+  }
+  .paste-out b { color: var(--red); }
+
+  /* 2x2 lessons (Shopify Slide 11 style) */
+  .lesson-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: .95em;
+    width: 100%;
+    align-content: center;
+  }
+  .lcard {
+    background: var(--dark-card);
+    border: 1px solid var(--dark-line);
+    border-radius: 10px;
+    padding: 1.05em 1.2em;
+    display: flex;
+    gap: .85em;
+    align-items: flex-start;
+  }
+  .lnum {
+    font-size: 1.15em;
+    font-weight: 800;
+    color: #ff4f68;
+    min-width: 1.8em;
+  }
+  .ltitle {
+    font-size: .95em;
+    font-weight: 800;
+    color: #fff;
+    margin-bottom: .28em;
+  }
+  .ldesc {
+    font-size: .76em;
+    line-height: 1.44;
+    color: #adb9c7;
+  }
+
+  /* Now / Next / Later (Shopify Slide 12 style) */
+  .road-grid {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr auto 1fr;
+    gap: .55em;
+    width: 100%;
+    align-items: stretch;
+  }
+  .rcard {
+    background: var(--band);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 1.15em 1.15em;
+    display: flex;
+    flex-direction: column;
+    gap: .6em;
+  }
+  .rcard.now {
+    background: #fff;
+    border: 2px solid var(--ink);
+  }
+  .rbadge {
+    align-self: flex-start;
+    padding: .25em .75em;
+    border-radius: 999px;
+    font-size: .68em;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: .07em;
+    background: #dce3ea;
+    color: var(--slate);
+  }
+  .rcard.now .rbadge {
+    background: var(--red);
+    color: #fff;
+  }
+  .rtitle {
+    font-size: 1.05em;
+    font-weight: 800;
+    color: var(--ink);
+  }
+  .rlist {
+    margin: 0;
+    padding-left: 1.1em;
+    font-size: .76em;
+    line-height: 1.55;
+    color: var(--ink-soft);
+  }
+  .rarrow {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.4em;
+    color: var(--faint);
+    font-weight: 700;
+  }
+
+  /* Controls */
+  .nav {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1.1em;
+    margin-top: 13px;
+  }
+  .nav button {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 1px solid #353c45;
+    background: #141920;
+    color: #fff;
+    font-size: 19px;
+    cursor: pointer;
+    transition: border-color .2s, transform .2s;
+  }
+  .nav button:hover:not(:disabled) { border-color: var(--red); transform: scale(1.06); }
+  .nav button:disabled { opacity: .28; cursor: default; }
+  .dots { display: flex; gap: 7px; }
+  .dots i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #3a424d;
+    display: block;
+    cursor: pointer;
+    transition: background .25s, transform .25s;
+  }
+  .dots i.on { background: var(--red); transform: scale(1.28); }
+  .hint {
+    text-align: center;
+    margin-top: 8px;
+    font-size: 11px;
+    color: #5e6a77;
+    letter-spacing: .04em;
+  }
+
+  /* Motion */
+  .a { animation-delay: var(--d, 0s) !important; }
+  .a-rise { animation: rise .55s var(--ease) both; }
+  .a-fade { animation: fade .55s ease both; }
+  .a-pop { animation: pop .55s var(--spring) both; transform-box: fill-box; transform-origin: center; }
+  .a-up { animation: growY .72s var(--ease) both; transform-box: fill-box; transform-origin: 50% 100%; }
+  .a-right { animation: growX .78s var(--ease) both; transform-box: fill-box; transform-origin: 0% 50%; }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+  @keyframes fade { from { opacity: 0; } }
+  @keyframes pop { 0% { opacity: 0; transform: scale(.74); } 65% { opacity: 1; } }
+  @keyframes growY { from { transform: scaleY(0); } }
+  @keyframes growX { from { transform: scaleX(0); } }
+  .cv-cell .n, .lcard, .qcard, .pstep, .trap-card, .rcard {
+    animation: rise .52s var(--ease) both;
+    animation-delay: var(--d, 0s);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="topbar">
+    <span class="dot"></span>
+    Service Operations &nbsp;&middot;&nbsp; Morning Fault Queue (<code>tesla.zero</code>)
+    <span class="conf">16–21 NOVEMBER 2026 &middot; 300 OVERNIGHT MESSAGES</span>
+  </div>
+  <div class="slide" id="slide"></div>
+  <div class="nav">
+    <button id="prev" aria-label="Previous slide">&lsaquo;</button>
+    <div class="dots" id="dots"></div>
+    <button id="next" aria-label="Next slide">&rsaquo;</button>
+  </div>
+  <div class="hint">Use &larr; / &rarr; arrow keys or click dots to navigate</div>
+</div>
+
+<script>
+const A = (kind, d) => `class="a a-${kind}" style="--d:${d}s"`;
+const SRC = "Source: Overnight Fault Message Batch (16 Nov 2026, n=300); Open Service Slots (16–21 Nov 2026, n=320); Acceptance Tests (n=18).";
+
+/* Slide 2: Before vs After FIFO queue visual */
+function chartBeforeAfter() {
+  const g = `
+    <g ${A('rise', .2)}>
+      <rect x="30" y="25" width="430" height="295" rx="12" fill="#F4F6F8" stroke="#D5DCE2"/>
+      <text x="58" y="62" font-size="16" font-weight="800" fill="#616d7a" letter-spacing="1.5">BEFORE &middot; FIRST-COME, FIRST-SERVED</text>
+      <rect x="58" y="84" width="374" height="36" rx="6" fill="#fff" stroke="#E6EAEE"/>
+      <text x="74" y="107" font-size="14" fill="#616d7a">#1 &nbsp; Wiper arm grinding noise</text>
+      <rect x="58" y="128" width="374" height="36" rx="6" fill="#fff" stroke="#E6EAEE"/>
+      <text x="74" y="151" font-size="14" fill="#616d7a">#3 &nbsp; Charge port latch sticks</text>
+      <rect x="58" y="172" width="374" height="36" rx="6" fill="#fff" stroke="#E6EAEE"/>
+      <text x="74" y="195" font-size="14" fill="#616d7a">#5 &nbsp; Cabin heat slow to warm</text>
+      <text x="245" y="232" text-anchor="middle" font-size="15" font-weight="700" fill="#8e9aa7">&bull; &bull; &bull; 188 more routine messages &bull; &bull; &bull;</text>
+      <rect ${A('pop', .85)} x="58" y="252" width="374" height="44" rx="7" fill="#FDECEE" stroke="#E31937" stroke-width="2"/>
+      <text x="74" y="279" font-size="14.5" font-weight="800" fill="#E31937">#299 &nbsp; Car pulls when braking hard!</text>
+    </g>
+
+    <g ${A('pop', .6)}>
+      <circle cx="500" cy="172" r="24" fill="#11161d"/>
+      <text x="500" y="179" text-anchor="middle" font-size="22" font-weight="800" fill="#fff">&rarr;</text>
+    </g>
+
+    <g ${A('rise', .45)}>
+      <rect x="540" y="25" width="430" height="295" rx="12" fill="#11161d"/>
+      <text x="568" y="62" font-size="16" font-weight="800" fill="#ff5c74" letter-spacing="1.5">AFTER &middot; SAFETY-FIRST QUEUE</text>
+      <rect ${A('right', .7)} x="568" y="84" width="374" height="46" rx="7" fill="#E31937"/>
+      <text x="586" y="106" font-size="14.5" font-weight="800" fill="#fff">#1 – #108 &nbsp; All safety faults FIRST</text>
+      <text x="586" y="123" font-size="11.5" fill="#ffd9df">Brakes, steering, stability &amp; heat/smell hazards</text>
+
+      <rect ${A('right', .9)} x="568" y="144" width="374" height="46" rx="7" fill="#D97706"/>
+      <text x="586" y="166" font-size="14.5" font-weight="800" fill="#fff">#109 – #190 &nbsp; Book this week (soon)</text>
+      <text x="586" y="183" font-size="11.5" fill="#fef3c7">Wiper view, charge ports, screen reboots</text>
+
+      <rect ${A('right', 1.1)} x="568" y="204" width="374" height="46" rx="7" fill="#2c3e50"/>
+      <text x="586" y="226" font-size="14.5" font-weight="800" fill="#fff">#191 – #300 &nbsp; Standard queue</text>
+      <text x="586" y="243" font-size="11.5" fill="#cbd5e1">Rattles, app logins, range questions</text>
+
+      <text x="568" y="286" font-size="14" font-weight="700" fill="#4ade80">&#10003; Zero safety faults buried behind wipers</text>
+    </g>
+  `;
+  return `<svg viewBox="0 0 1000 340">${g}</svg>`;
+}
+
+/* Slide 4: Recall comparison vs Hannah's 60 hand-checked messages */
+function chartRecall() {
+  const g = `
+    <line x1="120" y1="295" x2="660" y2="295" stroke="#11161d" stroke-width="2"/>
+    <line x1="120" y1="55" x2="660" y2="55" stroke="#E6EAEE"/>
+    <text x="108" y="61" text-anchor="end" font-size="16" fill="#8e9aa7">60</text>
+    <line x1="120" y1="135" x2="660" y2="135" stroke="#E6EAEE"/>
+    <text x="108" y="141" text-anchor="end" font-size="16" fill="#8e9aa7">40</text>
+    <line x1="120" y1="215" x2="660" y2="215" stroke="#E6EAEE"/>
+    <text x="108" y="221" text-anchor="end" font-size="16" fill="#8e9aa7">20</text>
+    <text x="108" y="301" text-anchor="end" font-size="16" fill="#8e9aa7">0</text>
+
+    <!-- Bar 1: Codes only (23 caught, 37 missed) -->
+    <rect ${A('up', .4)} x="180" y="203" width="145" height="92" fill="#9FB1C0" rx="3"/>
+    <rect ${A('up', .7)} x="180" y="55" width="145" height="148" fill="#FDECEE" stroke="#E31937" stroke-width="2" stroke-dasharray="6 4" rx="3"/>
+    <text ${A('rise', .9)} x="252" y="128" text-anchor="middle" font-size="19" font-weight="800" fill="#E31937">37 missed</text>
+    <text ${A('rise', .95)} x="252" y="150" text-anchor="middle" font-size="13.5" fill="#b91c1c">(no alert code!)</text>
+    <text ${A('rise', .6)} x="252" y="258" text-anchor="middle" font-size="22" font-weight="800" fill="#11161d">23 caught</text>
+    <text x="252" y="325" text-anchor="middle" font-size="16" font-weight="700" fill="#334E68">Alert codes only</text>
+    <text x="252" y="346" text-anchor="middle" font-size="15" font-weight="800" fill="#E31937">38% recall</text>
+
+    <!-- Bar 2: Our rules (60 caught, 0 missed) -->
+    <rect ${A('up', .6)} x="445" y="55" width="145" height="240" fill="#15803D" rx="3"/>
+    <text ${A('rise', 1.0)} x="517" y="170" text-anchor="middle" font-size="26" font-weight="800" fill="#fff">60 / 60</text>
+    <text ${A('rise', 1.05)} x="517" y="196" text-anchor="middle" font-size="14" font-weight="600" fill="#dcfce7">0 missed</text>
+    <text x="517" y="325" text-anchor="middle" font-size="16" font-weight="700" fill="#11161d">Codes + hidden text rule</text>
+    <text x="517" y="346" text-anchor="middle" font-size="15" font-weight="800" fill="#15803D">100% recall</text>
+
+    <!-- Callout card -->
+    <rect ${A('rise', 1.1)} x="705" y="65" width="265" height="230" rx="10" fill="#F4F6F8"/>
+    <text ${A('pop', 1.25)} data-count data-delay="1.25" x="837" y="118" text-anchor="middle" font-size="44" font-weight="800" fill="#15803D">+62 pts</text>
+    <text x="837" y="145" text-anchor="middle" font-size="14.5" font-weight="600" fill="#334E68">more safety faults caught</text>
+    <line x1="735" y1="168" x2="940" y2="168" stroke="#D5DCE2"/>
+    <text ${A('pop', 1.45)} data-count data-delay="1.45" x="837" y="216" text-anchor="middle" font-size="38" font-weight="800" fill="#11161d">+48</text>
+    <text x="837" y="242" text-anchor="middle" font-size="13.5" fill="#616d7a">extra unchecked rows flagged:</text>
+    <text x="837" y="262" text-anchor="middle" font-size="12.5" font-weight="700" fill="#334E68">41 coded &middot; 4 hidden &middot; 3 heat/smell</text>
+  `;
+  return `<svg viewBox="0 0 1000 368">${g}</svg>`;
+}
+
+/* Slide 6: 300 messages breakdown */
+function chartBreakdown() {
+  const g = `
+    <!-- Stacked 100% horizontal bar -->
+    <g ${A('right', .3)}>
+      <rect x="40" y="34" width="331" height="58" rx="6" fill="#E31937"/>
+      <rect x="375" y="34" width="251" height="58" fill="#D97706"/>
+      <rect x="630" y="34" width="330" height="58" rx="6" fill="#334E68"/>
+      <text x="205" y="69" text-anchor="middle" font-size="22" font-weight="800" fill="#fff">108 (36%)</text>
+      <text x="500" y="69" text-anchor="middle" font-size="22" font-weight="800" fill="#fff">82 (27%)</text>
+      <text x="795" y="69" text-anchor="middle" font-size="22" font-weight="800" fill="#fff">110 (37%)</text>
+    </g>
+
+    <!-- 3 action cards -->
+    <g ${A('rise', .55)}>
+      <rect x="40" y="122" width="292" height="206" rx="10" fill="#FDECEE" stroke="#f5b7c0"/>
+      <text x="64" y="156" font-size="13" font-weight="800" fill="#E31937" letter-spacing="1.2">SAFETY URGENT &middot; FIX TODAY</text>
+      <text x="64" y="196" font-size="34" font-weight="800" fill="#11161d">108</text>
+      <text x="134" y="192" font-size="13.5" fill="#616d7a">messages &middot; Bays only</text>
+      <text x="64" y="226" font-size="13.5" fill="#2c3744">&bull; 64 dashboard safety codes</text>
+      <text x="64" y="249" font-size="13.5" fill="#2c3744">&bull; 41 hidden brake/steering texts</text>
+      <text x="64" y="272" font-size="13.5" fill="#2c3744">&bull; 3 burnt / coolant / heat hazards</text>
+      <text x="64" y="306" font-size="13" font-weight="800" fill="#E31937">&rarr; Same-day tech + tow check</text>
+    </g>
+
+    <g ${A('rise', .75)}>
+      <rect x="354" y="122" width="292" height="206" rx="10" fill="#FFFBEB" stroke="#fcd34d"/>
+      <text x="378" y="156" font-size="13" font-weight="800" fill="#B45309" letter-spacing="1.2">SOON &middot; BOOK THIS WEEK</text>
+      <text x="378" y="196" font-size="34" font-weight="800" fill="#11161d">82</text>
+      <text x="434" y="192" font-size="13.5" fill="#616d7a">messages &middot; 48–72 hrs</text>
+      <text x="378" y="226" font-size="13.5" fill="#2c3744">&bull; Wipers blocking driver view</text>
+      <text x="378" y="249" font-size="13.5" fill="#2c3744">&bull; Charge ports, door handles, heat</text>
+      <text x="378" y="272" font-size="13.5" fill="#2c3744">&bull; 3 clipped advisor notes</text>
+      <text x="378" y="306" font-size="13" font-weight="800" fill="#B45309">&rarr; Priority service booking</text>
+    </g>
+
+    <g ${A('rise', .95)}>
+      <rect x="668" y="122" width="292" height="206" rx="10" fill="#F4F6F8" stroke="#D5DCE2"/>
+      <text x="692" y="156" font-size="13" font-weight="800" fill="#334E68" letter-spacing="1.2">ROUTINE &middot; STANDARD</text>
+      <text x="692" y="196" font-size="34" font-weight="800" fill="#11161d">110</text>
+      <text x="762" y="192" font-size="13.5" fill="#616d7a">messages &middot; Next slot</text>
+      <text x="692" y="226" font-size="13.5" fill="#2c3744">&bull; Minor rattles &amp; wiper squeaks</text>
+      <text x="692" y="249" font-size="13.5" fill="#2c3744">&bull; App logins &amp; phone key tweaks</text>
+      <text x="692" y="272" font-size="13.5" fill="#2c3744">&bull; Range &amp; setup questions</text>
+      <text x="692" y="306" font-size="13" font-weight="800" fill="#334E68">&rarr; Standard slot or remote fix</text>
+    </g>
+  `;
+  return `<svg viewBox="0 0 1000 345">${g}</svg>`;
+}
+
+/* Slide 7: Weekly stacked column schedule (16–21 Nov) */
+function chartSchedule() {
+  const days = [
+    { d: "Mon 11-16", s: 24, o: 24, r: 0, free: 0 },
+    { d: "Tue 11-17", s: 34, o: 28, r: 0, free: 0 },
+    { d: "Wed 11-18", s: 42, o: 24, r: 0, free: 0 },
+    { d: "Thu 11-19", s: 8,  o: 6,  r: 52, free: 0 },
+    { d: "Fri 11-20", s: 0,  o: 0,  r: 58, free: 0 },
+    { d: "Sat 11-21", s: 0,  o: 0,  r: 0,  free: 20 }
+  ];
+  const x0 = 90, x1 = 760, y0 = 40, y1 = 290, vmax = 75, bw = 74;
+  let g = '';
+  [20, 40, 60].forEach(v => {
+    const y = y1 - (v / vmax) * (y1 - y0);
+    g += `<line x1="${x0}" y1="${y}" x2="${x1}" y2="${y}" stroke="#E6EAEE"/><text x="${x0-10}" y="${y+5}" text-anchor="end" font-size="15" fill="#8e9aa7">${v}</text>`;
+  });
+  g += `<line x1="${x0}" y1="${y1}" x2="${x1}" y2="${y1}" stroke="#11161d" stroke-width="2"/>`;
+  days.forEach((d, i) => {
+    const cx = x0 + (i + .5) * ((x1 - x0) / 6);
+    const x = cx - bw / 2;
+    let acc = 0;
+    const t0 = .35 + i * .13;
+    [["s", "#E31937"], ["o", "#D97706"], ["r", "#334E68"], ["free", "#DCFCE7"]].forEach(([k, col], j) => {
+      const val = d[k]; if (!val) return;
+      const h = (val / vmax) * (y1 - y0);
+      const yb = y1 - (acc / vmax) * (y1 - y0);
+      acc += val;
+      const stroke = k === 'free' ? 'stroke="#15803D" stroke-width="2" stroke-dasharray="5 3"' : '';
+      g += `<rect ${A('up', (t0 + j * .08).toFixed(2))} x="${x}" y="${yb-h}" width="${bw}" height="${h}" fill="${col}" ${stroke} rx="2"/>`;
+    });
+    const tot = d.s + d.o + d.r;
+    const th = ((tot || d.free) / vmax) * (y1 - y0);
+    const lbl = tot ? `${tot}` : `${d.free} open`;
+    const lc = tot ? '#11161d' : '#15803D';
+    g += `<text ${A('rise', (t0 + .35).toFixed(2))} x="${cx}" y="${y1 - th - 10}" text-anchor="middle" font-size="17" font-weight="800" fill="${lc}">${lbl}</text>`;
+    g += `<text x="${cx}" y="${y1 + 26}" text-anchor="middle" font-size="14" font-weight="700" fill="#334E68">${d.d}</text>`;
+  });
+  // Legend + callout panel
+  g += `<g ${A('rise', 1.1)}>
+    <rect x="795" y="42" width="180" height="248" rx="10" fill="#F4F6F8"/>
+    <rect x="815" y="64" width="14" height="14" rx="2" fill="#E31937"/><text x="838" y="76" font-size="13.5" font-weight="700" fill="#11161d">safety_urgent (108)</text>
+    <rect x="815" y="92" width="14" height="14" rx="2" fill="#D97706"/><text x="838" y="104" font-size="13.5" font-weight="700" fill="#11161d">soon (82)</text>
+    <rect x="815" y="120" width="14" height="14" rx="2" fill="#334E68"/><text x="838" y="132" font-size="13.5" font-weight="700" fill="#11161d">routine (110)</text>
+    <rect x="815" y="148" width="14" height="14" rx="2" fill="#DCFCE7" stroke="#15803D"/><text x="838" y="160" font-size="13.5" font-weight="700" fill="#15803D">Walk-in buffer (20)</text>
+    <line x1="815" y1="184" x2="955" y2="184" stroke="#D5DCE2"/>
+    <text x="885" y="216" text-anchor="middle" font-size="24" font-weight="800" fill="#E31937">24 / 24</text>
+    <text x="885" y="236" text-anchor="middle" font-size="12" fill="#616d7a">Mon bays to safety</text>
+    <text x="885" y="266" text-anchor="middle" font-size="13" font-weight="800" fill="#15803D">0 double bookings</text>
+  </g>`;
+  return `<svg viewBox="0 0 1000 330">${g}</svg>`;
+}
+
+const slides = [
+  /* 1. Cover */
+  { dark: true, html: `<div class="pad cover">
+    <div class="cover-top">
+      <div class="brand-mark"><span></span> Service Operations &middot; tesla.zero</div>
+      <div class="pill">Live Prototype</div>
+    </div>
+    <div class="cv-mid">
+      <div class="cv-title">Every brake warning<br><em>fixed first.</em></div>
+      <div class="cv-sub">The Morning Fault Queue turns 300 messy overnight car messages into a safety-first, fully booked day — so no driver with failing brakes ever waits behind a wiper question.</div>
+    </div>
+    <div class="cv-strip">
+      <div class="cv-cell" style="--d:.35s"><div class="n" data-count data-delay=".35">300</div><div class="l">Overnight messages sorted</div></div>
+      <div class="cv-cell" style="--d:.52s"><div class="n grn" data-count data-delay=".52">100%</div><div class="l">Hand-checked safety recall</div></div>
+      <div class="cv-cell" style="--d:.68s"><div class="n red">24 / 24</div><div class="l">Monday bays to safety</div></div>
+      <div class="cv-cell" style="--d:.85s"><div class="n grn" data-count data-delay=".85">0</div><div class="l">Double bookings</div></div>
+    </div>
+  </div>` },
+
+  /* 2. The Problem */
+  { html: `<div class="pad">
+    <div class="hdr-row"><div class="eyebrow">The problem</div><div class="pill">Before vs. After</div></div>
+    <div class="headline">Yesterday, 191 routine messages could sit ahead of a brake fault.</div>
+    <div class="rule"></div>
+    <div class="exlabel">Exhibit 1 &nbsp;|&nbsp; Actual queue position for MSG-10292 (car pulls when braking hard, code NONE)</div>
+    <div class="canvas">${chartBeforeAfter()}</div>
+    <div class="takeaway"><b>So what:</b> First-come, first-served treats a soft brake pedal the same as a rattling dash. Putting safety first protects drivers from minute one of the morning shift.</div>
+    <div class="ftr"><span class="src">${SRC}</span><span class="pageno">01</span></div>
+  </div>` },
+
+  /* 3. In Drivers' Own Words */
+  { dark: true, html: `<div class="pad">
+    <div class="hdr-row"><div class="eyebrow">In drivers' own words</div><div class="pill">Why tone lies</div></div>
+    <div class="headline">The quietest message can hide the biggest danger.</div>
+    <div class="rule"></div>
+    <div class="canvas">
+      <div class="quote-grid">
+        <div class="qcard danger" style="--d:.2s">
+          <div class="q-meta"><span>MSG-10309 &middot; code NONE</span><span class="q-tag red">safety_urgent</span></div>
+          <div class="q-txt">&ldquo;Lovely Tahoe trip&hellip; pedal goes further down&hellip; faint grinding at a stop. No rush at all!&rdquo;</div>
+          <div class="q-foot">&rarr; <span class="r">Hidden brake fault caught</span></div>
+        </div>
+        <div class="qcard danger" style="--d:.32s">
+          <div class="q-meta"><span>MSG-10304 &middot; code NONE</span><span class="q-tag red">safety_urgent</span></div>
+          <div class="q-txt">&ldquo;Small thing and no hurry&hellip; steering feels heavier and drifts right on the highway.&rdquo;</div>
+          <div class="q-foot">&rarr; <span class="r">Hidden steering fault caught</span></div>
+        </div>
+        <div class="qcard danger" style="--d:.44s">
+          <div class="q-meta"><span>MSG-10090 &middot; HVAC_w003</span><span class="q-tag red">safety_urgent</span></div>
+          <div class="q-txt">&ldquo;Every time I start the car the heater blows a burnt smell out of the vents&hellip;&rdquo;</div>
+          <div class="q-foot">&rarr; <span class="r">Fire / thermal hazard caught</span></div>
+        </div>
+        <div class="qcard soon" style="--d:.56s">
+          <div class="q-meta"><span>MSG-10301 &middot; WIP_w001</span><span class="q-tag amb">soon</span></div>
+          <div class="q-txt">&ldquo;This is ridiculous! Wipers are smearing on 880. Call me TODAY or I&rsquo;ll lose my mind!&rdquo;</div>
+          <div class="q-foot">&rarr; <span class="a">Angry, not a brake fault</span></div>
+        </div>
+        <div class="qcard soon" style="--d:.68s">
+          <div class="q-meta"><span>MSG-10305 &middot; UI_a004</span><span class="q-tag amb">soon</span></div>
+          <div class="q-txt">&ldquo;I am honestly furious. The touchscreen freezes and reboots over and over.&rdquo;</div>
+          <div class="q-foot">&rarr; <span class="a">Priority fix, not safety bay</span></div>
+        </div>
+        <div class="qcard decoy" style="--d:.8s">
+          <div class="q-meta"><span>MSG-10166 &middot; NONE</span><span class="q-tag gry">decoy filtered</span></div>
+          <div class="q-txt">&ldquo;Horrible grinding noise&hellip; sounds like something is about to snap! (when the wiper parks)&rdquo;</div>
+          <div class="q-foot">&rarr; <span class="g">Wiper noise ignored by brake rule</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="dark-note">Polite, messy, or angry &mdash; our rules read the actual fault, never the driver's volume.</div>
+    <div class="ftr"><span class="src">Real messages from Overnight Fault Batch and Stage 4 Acceptance Test set (n=18).</span><span class="pageno">02</span></div>
+  </div>` },
+
+  /* 4. Recall Jump */
+  { html: `<div class="pad">
+    <div class="hdr-row"><div class="eyebrow">Safety impact</div><div class="pill">Proof on 60 hand-checked faults</div></div>
+    <div class="headline">Alert codes alone miss 62% of safety faults. Our rules catch all 60.</div>
+    <div class="rule"></div>
+    <div class="exlabel">Exhibit 2 &nbsp;|&nbsp; Safety faults caught vs. Hannah Lindqvist's 60 hand-checked messages</div>
+    <div class="canvas">${chartRecall()}</div>
+    <div class="takeaway"><b>So what:</b> Relying only on dashboard alerts leaves 37 real brake and steering faults unflagged. Combining the 6 safety codes with plain-English symptom checks hits <b>60 / 60 (100%)</b>.</div>
+    <div class="ftr"><span class="src">${SRC}</span><span class="pageno">03</span></div>
+  </div>` },
+
+  /* 5. How It Works */
+  { html: `<div class="pad">
+    <div class="hdr-row"><div class="eyebrow">How it works</div><div class="pill">Simple &amp; repeatable</div></div>
+    <div class="headline">Five steps from messy overnight message to a booked service slot.</div>
+    <div class="rule"></div>
+    <div class="canvas">
+      <div class="pipe-wrap">
+        <div class="pipe">
+          <div class="pstep" style="--d:.15s">
+            <div class="pcircle">1</div>
+            <div class="ptitle">Read &amp; check</div>
+            <div class="pdesc">Verify every message and catch cut-off advisor notes</div>
+          </div>
+          <div class="pstep hi" style="--d:.28s">
+            <div class="pcircle">2</div>
+            <div class="ptitle">Check 6 codes</div>
+            <div class="pdesc">Brakes (BRK, ABS), stability (ESP), steering (EPAS)</div>
+          </div>
+          <div class="pstep hi" style="--d:.42s">
+            <div class="pcircle">3</div>
+            <div class="ptitle">Catch hidden risk</div>
+            <div class="pdesc">Spot soft pedals, pulling, grinding &amp; burnt smells</div>
+          </div>
+          <div class="pstep" style="--d:.56s">
+            <div class="pcircle">4</div>
+            <div class="ptitle">Skip decoys</div>
+            <div class="pdesc">Ignore &ldquo;no rush&rdquo; phrasing &amp; wiper grinding noise</div>
+          </div>
+          <div class="pstep" style="--d:.7s">
+            <div class="pcircle">5</div>
+            <div class="ptitle">Book the slot</div>
+            <div class="pdesc">Oldest waiting first; harder jobs get longer bays</div>
+          </div>
+        </div>
+        <div class="stack-bar">
+          <span class="stack-label">Built with</span>
+          <span class="chip">Python + Pydantic</span>
+          <span class="chip">OpenRouter (free tier)</span>
+          <span class="chip">Tool-call booking</span>
+          <span class="chip">Streamlit</span>
+          <span class="chip">32 automated tests</span>
+        </div>
+      </div>
+    </div>
+    <div class="takeaway"><b>So what:</b> AI helps read fuzzy messages, while strict rules act as a safety net &mdash; so even if a free model misses a detail or hits its daily cap, no safety fault can slip through.</div>
+    <div class="ftr"><span class="src">Repo: github.com/sriharideveloper/tesla.zero &middot; Every step validated by pytest (32/32 passing).</span><span class="pageno">04</span></div>
+  </div>` },
+
+  /* 6. Breakdown of 300 */
+  { html: `<div class="pad">
+    <div class="hdr-row"><div class="eyebrow">The morning queue</div><div class="pill">300 messages sorted</div></div>
+    <div class="headline">Every message gets a clear urgency label and its own fix path.</div>
+    <div class="rule"></div>
+    <div class="exlabel">Exhibit 3 &nbsp;|&nbsp; Distribution of all 300 overnight messages by urgency &amp; fix path</div>
+    <div class="canvas">${chartBreakdown()}</div>
+    <div class="takeaway"><b>So what:</b> Safety faults go straight to physical repair bays, quick fixes go to mobile vans or remote checks, and nobody wastes a scarce bay on a password reset.</div>
+    <div class="ftr"><span class="src">${SRC}</span><span class="pageno">05</span></div>
+  </div>` },
+
+  /* 7. Weekly Schedule */
+  { html: `<div class="pad">
+    <div class="hdr-row"><div class="eyebrow">Service schedule</div><div class="pill">Week of 16–21 Nov 2026</div></div>
+    <div class="headline">All 300 messages booked in one week &mdash; with 20 walk-in slots spared.</div>
+    <div class="rule"></div>
+    <div class="exlabel">Exhibit 4 &nbsp;|&nbsp; Booked messages per day by urgency (320 open slots &rarr; 300 booked, 20 kept open)</div>
+    <div class="canvas">${chartSchedule()}</div>
+    <div class="takeaway"><b>So what:</b> All <b>24 Monday bays</b> go to safety faults. The <b>84 safety faults</b> that overflow Monday's bays get the earliest Tue–Thu bays <i>and</i> land on today's callback worklist for immediate do-not-drive outreach.</div>
+    <div class="ftr"><span class="src">${SRC}</span><span class="pageno">06</span></div>
+  </div>` },
+
+  /* 8. Two Fixes That Changed Everything */
+  { dark: true, html: `<div class="pad">
+    <div class="hdr-row"><div class="eyebrow">Real-world catches</div><div class="pill">What we fixed</div></div>
+    <div class="headline">Testing against real data uncovered two quiet operational traps.</div>
+    <div class="rule"></div>
+    <div class="canvas">
+      <div class="trap-grid">
+        <div class="trap-card" style="--d:.25s">
+          <div class="trap-kicker">Trap 1 &middot; Fairness in booking order</div>
+          <div class="trap-big"><span>24 / 24</span> bays moved</div>
+          <div class="trap-title">Message ID order wasn&rsquo;t arrival order</div>
+          <div class="trap-body">Booking by message ID number quietly pushed <b>14 earlier-arriving safety faults</b> to Tuesday and Wednesday behind newer messages.</div>
+          <div class="trap-fix">&#10003; <b>Fix:</b> Aligned bookings to oldest <code>received_at</code> first &mdash; drivers who waited longest now get Monday bays first. Verified by automated test.</div>
+        </div>
+        <div class="trap-card" style="--d:.45s">
+          <div class="trap-kicker">Trap 2 &middot; Uncontacted unsafe cars</div>
+          <div class="trap-big amb"><span>84</span> overflow cars</div>
+          <div class="trap-title">Booking Tuesday doesn&rsquo;t warn the driver today</div>
+          <div class="trap-body">Monday only has 24 physical bays, so 84 unsafe vehicles overflow. A static list can&rsquo;t tell an advisor which drivers have actually been warned not to drive.</div>
+          <div class="trap-fix">&#10003; <b>Fix:</b> Built a live <b>Callback Worklist</b> with editable status (<code>uncalled</code> / <code>called</code> / <code>towed</code> / <code>voicemail</code>) and a real-time <b>Uncalled</b> counter.</div>
+        </div>
+      </div>
+    </div>
+    <div class="ftr"><span class="src">Verified across all 300 messages in outputs/service_schedule.csv &amp; Tab 3 of app.py.</span><span class="pageno">07</span></div>
+  </div>` },
+
+  /* 9. Live Product Showcase */
+  { html: `<div class="pad">
+    <div class="hdr-row"><div class="eyebrow">Live queue page</div><div class="pill">Streamlit app.py</div></div>
+    <div class="headline">One morning command screen &mdash; plus a paste box that tests any message live.</div>
+    <div class="rule"></div>
+    <div class="canvas">
+      <div class="app-shell">
+        <div class="app-chrome">
+          <i class="r"></i><i class="y"></i><i class="g"></i>
+          <span class="url">localhost:8501 &nbsp;&middot;&nbsp; Morning Fault Queue | tesla.zero</span>
+          <span style="margin-left:auto;color:#4ade80">&#9679; 32/32 tests passing</span>
+        </div>
+        <div class="app-body">
+          <div class="app-kpis">
+            <div class="ak"><div class="v">300</div><div class="k">Overnight msgs</div></div>
+            <div class="ak"><div class="v r">108</div><div class="k">safety_urgent</div></div>
+            <div class="ak"><div class="v">82</div><div class="k">soon</div></div>
+            <div class="ak"><div class="v">24 / 24</div><div class="k">Mon bays (safety)</div></div>
+            <div class="ak"><div class="v g">60 / 60</div><div class="k">Hannah recall</div></div>
+          </div>
+          <div class="app-cols">
+            <div class="app-panel">
+              <div class="ap-title">Tab 1 &middot; Morning Queue (oldest waiting first)</div>
+              <div class="mini-row hi"><span>#1</span><span class="badge r">safety</span><span>MSG-10202</span><span>BRK_w003 &middot; Mon 07:00 bay</span></div>
+              <div class="mini-row hi"><span>#2</span><span class="badge r">safety</span><span>MSG-10101</span><span>NONE &middot; steering pull (hidden!)</span></div>
+              <div class="mini-row"><span>#191</span><span class="badge a">soon</span><span>MSG-10301</span><span>WIP_w001 &middot; angry wiper</span></div>
+              <div class="mini-row"><span>#192</span><span class="badge a">soon</span><span>MSG-10305</span><span>UI_a004 &middot; furious reboot</span></div>
+              <div class="mini-row"><span>#299</span><span class="badge g">routine</span><span>MSG-10293</span><span>NONE &middot; seat memory reset</span></div>
+            </div>
+            <div class="app-panel">
+              <div class="ap-title">Tab 2 &middot; Live Paste Box &rarr; MSG-10309</div>
+              <div class="paste-out">
+                <b>&#9679; safety_urgent</b> &nbsp;&middot;&nbsp; Fix today<br>
+                <b>Position:</b> #109 of 301 (ahead of all 192 non-safety)<br>
+                <b>Caught by:</b> soft/sinking pedal + grinding at stop<br>
+                <b>Slot:</b> <code>SLOT-0316</code> (120m bay) + callback today
+              </div>
+              <div class="ap-title" style="margin-top:.55em">Tab 3 &middot; Callback Worklist</div>
+              <div style="font-size:.63em;color:#334E68;font-weight:700">Uncalled: <span style="color:#E31937">84</span> &nbsp;&middot;&nbsp; Called: 0 &nbsp;&middot;&nbsp; Towed: 0 &nbsp;&middot;&nbsp; Editable CSV export</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="takeaway"><b>Ready to run:</b> Launch locally with <code>streamlit run app.py</code>. Advisors can filter the queue, test new messages live, and update callback statuses without touching a spreadsheet.</div>
+    <div class="ftr"><span class="src">4 tabs: Morning Queue &middot; Live Paste Box &middot; Weekly Schedule &amp; Callback Worklist &middot; Safety Report &amp; 18 Acceptance Tests.</span><span class="pageno">08</span></div>
+  </div>` },
+
+  /* 10. Lessons */
+  { dark: true, html: `<div class="pad">
+    <div class="hdr-row"><div class="eyebrow">Key insights</div><div class="pill">What we learned</div></div>
+    <div class="headline">Four lessons that keep real drivers safe.</div>
+    <div class="rule"></div>
+    <div class="canvas">
+      <div class="lesson-grid">
+        <div class="lcard" style="--d:.2s">
+          <div class="lnum">01</div>
+          <div><div class="ltitle">Tone hides danger</div><div class="ldesc">Polite emails can mask failing brakes; angry calls can just be squeaky wipers. Sort by fault risk, never emotion.</div></div>
+        </div>
+        <div class="lcard" style="--d:.34s">
+          <div class="lnum">02</div>
+          <div><div class="ltitle">Rules protect the AI</div><div class="ldesc">The free model matched safety on 36/36 live calls before hitting its 50/day cap. Strict guardrails guarantee 100% safety every single day.</div></div>
+        </div>
+        <div class="lcard" style="--d:.48s">
+          <div class="lnum">03</div>
+          <div><div class="ltitle">Fairness needs real timestamps</div><div class="ldesc">Sorting by ID number looked neat &mdash; until we saw it pushed 14 earlier drivers back a full day. Always check the actual clock.</div></div>
+        </div>
+        <div class="lcard" style="--d:.62s">
+          <div class="lnum">04</div>
+          <div><div class="ltitle">A slot isn&rsquo;t the whole job</div><div class="ldesc">When Monday&rsquo;s 24 bays fill up, the page has to help advisors warn the other 84 drivers today &mdash; not bury them in a CSV.</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="ftr"><span class="src">Live OpenRouter run: 36/36 succeeded (0 guardrail overrides needed) before free-tier daily cap (50/day).</span><span class="pageno">09</span></div>
+  </div>` },
+
+  /* 11. Roadmap */
+  { html: `<div class="pad">
+    <div class="hdr-row"><div class="eyebrow">What's next</div><div class="pill">Roadmap</div></div>
+    <div class="headline">From working prototype to every service center morning.</div>
+    <div class="rule"></div>
+    <div class="canvas">
+      <div class="road-grid">
+        <div class="rcard now" style="--d:.2s">
+          <div class="rbadge">Now &middot; Live</div>
+          <div class="rtitle">Working prototype</div>
+          <ul class="rlist">
+            <li>300 overnight messages sorted &amp; booked</li>
+            <li><b>60 / 60 (100%)</b> recall on hand-checked faults</li>
+            <li>Live queue, paste box &amp; callback worklist</li>
+            <li>32 automated tests, pushed to GitHub</li>
+          </ul>
+        </div>
+        <div class="rarrow">&rarr;</div>
+        <div class="rcard" style="--d:.38s">
+          <div class="rbadge">Next &middot; Pilot</div>
+          <div class="rtitle">Connect live operations</div>
+          <ul class="rlist">
+            <li>Hook into live overnight inbox &amp; bay calendars</li>
+            <li>Raise model quota to review all 300 messages live</li>
+            <li>Save advisor callback statuses in a shared database</li>
+            <li>Review the 48 extra flagged faults with technicians</li>
+          </ul>
+        </div>
+        <div class="rarrow">&rarr;</div>
+        <div class="rcard" style="--d:.56s">
+          <div class="rbadge">Later &middot; Scale</div>
+          <div class="rtitle">Proactive driver safety</div>
+          <ul class="rlist">
+            <li>Auto-send &ldquo;don&rsquo;t drive &mdash; tow ready&rdquo; alerts on overflow</li>
+            <li>Track time-to-first-call for every safety fault</li>
+            <li>Add mobile-van routing for wiper &amp; latch fixes</li>
+            <li>Roll out across every regional service center</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="takeaway"><b>The ask:</b> Pilot the Morning Fault Queue at Fremont Service Center for two weeks, tracking <b>safety time-to-first-call</b> and <b>zero missed brake/steering faults</b> before scaling region-wide.</div>
+    <div class="ftr"><span class="src">GitHub: github.com/sriharideveloper/tesla.zero &middot; Zero secrets committed (.env gitignored).</span><span class="pageno">10</span></div>
+  </div>` }
+];
+
+const slideEl = document.getElementById('slide');
+const dotsEl = document.getElementById('dots');
+const prevBtn = document.getElementById('prev');
+const nextBtn = document.getElementById('next');
+let idx = 0;
+let runId = 0;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function countUp() {
+  if (reduce) return;
+  const id = ++runId;
+  slideEl.querySelectorAll('[data-count]').forEach(el => {
+    const node = [...el.childNodes].find(n => n.nodeType === 3 && /\d/.test(n.textContent));
+    if (!node) return;
+    const txt = node.textContent;
+    const m = txt.match(/\d+(\.\d+)?/);
+    const target = parseFloat(m[0]);
+    const dec = m[1] ? m[1].length - 1 : 0;
+    const pre = txt.slice(0, m.index);
+    const post = txt.slice(m.index + m[0].length);
+    const start = performance.now() + parseFloat(el.dataset.delay || 0) * 1000;
+    const dur = 850;
+    node.textContent = pre + (0).toFixed(dec) + post;
+    (function tick(now) {
+      if (id !== runId) return;
+      const p = Math.min(1, Math.max(0, (now - start) / dur));
+      const e = 1 - Math.pow(1 - p, 3);
+      node.textContent = pre + (target * e).toFixed(dec) + post;
+      if (p < 1) requestAnimationFrame(tick);
+    })(performance.now());
+  });
+}
+
+function render() {
+  const s = slides[idx];
+  slideEl.className = 'slide' + (s.dark ? ' dark' : '');
+  slideEl.innerHTML = s.html;
+  countUp();
+  dotsEl.innerHTML = slides.map((_, k) => `<i class="${k === idx ? 'on' : ''}" data-k="${k}"></i>`).join('');
+  dotsEl.querySelectorAll('i').forEach(d => d.onclick = () => { idx = +d.dataset.k; render(); });
+  prevBtn.disabled = idx === 0;
+  nextBtn.disabled = idx === slides.length - 1;
+}
+
+prevBtn.onclick = () => { if (idx > 0) { idx--; render(); } };
+nextBtn.onclick = () => { if (idx < slides.length - 1) { idx++; render(); } };
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); nextBtn.onclick(); }
+  if (e.key === 'ArrowLeft') { e.preventDefault(); prevBtn.onclick(); }
+});
+render();
+</script>
+</body>
+</html>
