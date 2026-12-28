@@ -1,13 +1,13 @@
-"""Build a minimal, editorial, Geist-typeset 11-slide PowerPoint deck for tesla.zero.
+"""Build a Tesla-branded, glassmorphic 11-slide PowerPoint deck (Instrument Serif + Poppins).
 
-Design system:
-- 16:9 widescreen (13.333" x 7.5"), strict margins (0.75" L/R), flat hairline geometry.
-- Typography: Geist (display & body) + Geist Mono (IDs, timestamps, code).
-- Palette: White (#FFFFFF), Obsidian (#0A0B0D), Hairline (#E5E7EB), Band (#F5F6F7),
-  Signal Red (#DC2626) reserved for safety/action, Amber (#B45309) for soon,
-  Deep Green (#15803D) for verified outcomes.
-- Charts rendered at 300 DPI with matplotlib using the bundled Geist TTF font.
-- Numbers pulled dynamically from outputs/*.json so the deck never drifts from code.
+Creative direction:
+- Palette: Tesla Obsidian (#07080B), Tesla Red (#E82127), Pure White (#FFFFFF),
+  Tesla Silver (#D0D1D2), Slate (#5C5E62), Amber (#F59E0B) for soon, Emerald (#22C55E) for verified.
+- Typography: Instrument Serif (display headlines, italic red accents) + Poppins (body, KPIs, labels).
+- Aesthetic: True alpha-transparent frosted glass panels (OpenXML <a:alpha>) with delicate
+  white specular hairline borders over atmospheric 1920x1080 carbon + Tesla Red light fields.
+- Branding: Iconic Tesla T emblem + custom geometric ZERO Ø lockup on cover & chrome.
+- Live numbers pulled dynamically from outputs/*.json.
 """
 
 from __future__ import annotations
@@ -15,46 +15,48 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.font_manager as fm
-import matplotlib.pyplot as plt
+from lxml import etree
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
+
+from generate_assets import (
+    ASSETS_DIR,
+    make_backdrop,
+    make_recall_chart_dark,
+    make_schedule_chart_dark,
+    make_tesla_t_logo,
+    make_zero_mark,
+    register_fonts,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = Path(__file__).resolve().parent
-FONTS_DIR = OUT_DIR / "fonts"
-CHARTS_DIR = OUT_DIR / "charts"
 PPTX_PATH = OUT_DIR / "tesla_zero_morning_fault_queue.pptx"
 
-# --- Color palette (hex + RGBColor) ---
-HEX_WHITE = "#FFFFFF"
-HEX_DARK = "#0A0B0D"
-HEX_DARK_SURF = "#14171C"
-HEX_DARK_LINE = "#262B33"
-HEX_INK = "#0A0B0D"
-HEX_BODY = "#374151"
-HEX_MUTED = "#6B7280"
-HEX_FAINT = "#9CA3AF"
-HEX_BAND = "#F5F6F7"
-HEX_LINE = "#E5E7EB"
-HEX_RED = "#DC2626"
-HEX_RED_SOFT = "#FEF2F2"
-HEX_RED_LINE = "#FCA5A5"
-HEX_RED_DARK = "#F87171"
-HEX_AMBER = "#B45309"
-HEX_AMBER_BAR = "#D97706"
-HEX_AMBER_SOFT = "#FFFBEB"
-HEX_AMBER_DARK = "#FBBF24"
-HEX_GREEN = "#15803D"
-HEX_GREEN_SOFT = "#F0FDF4"
-HEX_GREEN_DARK = "#4ADE80"
-HEX_SLATE = "#334155"
-HEX_STEEL = "#94A3B8"
+FONT_SERIF = "Instrument Serif"
+FONT_SANS = "Poppins"
+
+# Tesla palette
+RED = "#E82127"
+RED_BRIGHT = "#FF5A5F"
+WHITE = "#FFFFFF"
+SILVER = "#D0D1D2"
+MUTED = "#9A9FA6"
+FAINT = "#686D75"
+AMBER = "#F59E0B"
+AMBER_SOFT = "#FCD34D"
+GREEN = "#22C55E"
+GREEN_SOFT = "#4ADE80"
+SLATE = "#475569"
+
+SLIDE_W = Inches(13.333)
+SLIDE_H = Inches(7.5)
+MX = 0.72
+CW = 13.333 - 2 * MX  # 11.893"
 
 
 def rgb(hex_str: str) -> RGBColor:
@@ -62,185 +64,74 @@ def rgb(hex_str: str) -> RGBColor:
     return RGBColor(int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
 
 
-FONT_SANS = "Geist"
-FONT_MONO = "Geist Mono"
-
-SLIDE_W = Inches(13.333)
-SLIDE_H = Inches(7.5)
-MARGIN_X = 0.75
-CONTENT_W = 13.333 - 2 * MARGIN_X  # 11.833"
-
-
-def register_geist_for_matplotlib() -> None:
-    for ttf in sorted(FONTS_DIR.glob("*.ttf")):
-        fm.fontManager.addfont(str(ttf))
-    plt.rcParams["font.family"] = "sans-serif"
-    plt.rcParams["font.sans-serif"] = ["Geist", "DejaVu Sans"]
-    plt.rcParams["axes.unicode_minus"] = False
+def _set_fill_alpha(shape, hex_color: str, alpha_pct: float) -> None:
+    """Apply true OpenXML alpha fill (0..100%) for frosted glass translucency."""
+    spPr = shape._element.spPr
+    for tag in ("a:noFill", "a:solidFill", "a:gradFill"):
+        old = spPr.find(qn(tag))
+        if old is not None:
+            spPr.remove(old)
+    solid = etree.SubElement(spPr, qn("a:solidFill"))
+    clr = etree.SubElement(solid, qn("a:srgbClr"), val=hex_color.lstrip("#").upper())
+    etree.SubElement(clr, qn("a:alpha"), val=str(int(round(alpha_pct * 1000))))
 
 
-def make_recall_chart(safety_data: dict) -> Path:
-    CHARTS_DIR.mkdir(parents=True, exist_ok=True)
-    out = CHARTS_DIR / "recall_comparison.png"
-
-    tp_base = safety_data["baseline_code_only_tp"]
-    fn_base = safety_data["baseline_code_only_fn"]
-    tp_full = safety_data["full_rules_tp"]
-    total_hc = safety_data["hand_checked_total"]
-
-    fig, ax = plt.subplots(figsize=(7.6, 3.60), dpi=300)
-    fig.patch.set_facecolor(HEX_WHITE)
-    ax.set_facecolor(HEX_WHITE)
-
-    xs = [0.0, 1.0]
-    bar_w = 0.50
-
-    # Baseline bar: caught + dashed missed
-    ax.bar(xs[0], tp_base, width=bar_w, color=HEX_STEEL, edgecolor="none", zorder=3)
-    ax.bar(
-        xs[0], fn_base, bottom=tp_base, width=bar_w,
-        color=HEX_RED_SOFT, edgecolor=HEX_RED, linewidth=1.6, linestyle=(0, (4, 3)), zorder=3,
-    )
-    # Full rules bar
-    ax.bar(xs[1], tp_full, width=bar_w, color=HEX_GREEN, edgecolor="none", zorder=3)
-
-    # Direct labels inside bars
-    ax.text(xs[0], tp_base / 2, f"{tp_base}\ncaught", ha="center", va="center",
-            fontsize=13, fontweight="bold", color=HEX_INK, linespacing=1.15)
-    ax.text(xs[0], tp_base + fn_base / 2, f"{fn_base} missed\n(no alert code)",
-            ha="center", va="center", fontsize=11.5, fontweight="bold", color=HEX_RED, linespacing=1.2)
-    ax.text(xs[1], tp_full / 2, f"{tp_full} / {total_hc}\n0 missed",
-            ha="center", va="center", fontsize=15, fontweight="bold", color=HEX_WHITE, linespacing=1.22)
-
-    # Axes styling — minimal editorial
-    ax.set_ylim(0, 68)
-    ax.set_xlim(-0.52, 1.52)
-    ax.set_yticks([0, 20, 40, 60])
-    ax.tick_params(axis="y", colors=HEX_FAINT, labelsize=10, length=0, pad=8)
-    ax.set_xticks(xs)
-    ax.set_xticklabels(
-        ["Alert codes only\n38% recall", "Codes + hidden text rule\n100% recall"],
-        fontsize=11.5, fontweight="bold", color=HEX_INK, linespacing=1.35,
-    )
-    ax.tick_params(axis="x", length=0, pad=12)
-
-    ax.yaxis.grid(True, color=HEX_LINE, linewidth=0.8, zorder=0)
-    for spine in ("top", "right", "left"):
-        ax.spines[spine].set_visible(False)
-    ax.spines["bottom"].set_color(HEX_INK)
-    ax.spines["bottom"].set_linewidth(1.4)
-
-    plt.tight_layout(pad=0.6)
-    fig.savefig(out, dpi=300, facecolor=HEX_WHITE)
-    plt.close(fig)
-    return out
+def _set_line_alpha(shape, hex_color: str, width_pt: float, alpha_pct: float) -> None:
+    """Apply true OpenXML alpha outline for crisp glass specular hairlines."""
+    spPr = shape._element.spPr
+    old_ln = spPr.find(qn("a:ln"))
+    if old_ln is not None:
+        spPr.remove(old_ln)
+    ln = etree.SubElement(spPr, qn("a:ln"), w=str(int(width_pt * 12700)))
+    solid = etree.SubElement(ln, qn("a:solidFill"))
+    clr = etree.SubElement(solid, qn("a:srgbClr"), val=hex_color.lstrip("#").upper())
+    etree.SubElement(clr, qn("a:alpha"), val=str(int(round(alpha_pct * 1000))))
 
 
-def make_schedule_chart(sched_data: dict) -> Path:
-    CHARTS_DIR.mkdir(parents=True, exist_ok=True)
-    out = CHARTS_DIR / "weekly_schedule.png"
-
-    dates = ["2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20", "2026-11-21"]
-    labels = ["Mon\n11-16", "Tue\n11-17", "Wed\n11-18", "Thu\n11-19", "Fri\n11-20", "Sat\n11-21"]
-    urg_date = sched_data["counts_by_urgency_and_date"]
-
-    s_vals = [urg_date.get("safety_urgent", {}).get(d, 0) for d in dates]
-    o_vals = [urg_date.get("soon", {}).get(d, 0) for d in dates]
-    r_vals = [urg_date.get("routine", {}).get(d, 0) for d in dates]
-    free_vals = [0, 0, 0, 0, 0, sched_data["total_remaining_open_slots"]]
-
-    fig, ax = plt.subplots(figsize=(8.6, 3.72), dpi=300)
-    fig.patch.set_facecolor(HEX_WHITE)
-    ax.set_facecolor(HEX_WHITE)
-
-    xs = list(range(len(dates)))
-    w = 0.56
-
-    ax.bar(xs, s_vals, width=w, color=HEX_RED, label="safety_urgent (108)", zorder=3)
-    ax.bar(xs, o_vals, bottom=s_vals, width=w, color=HEX_AMBER_BAR, label="soon (82)", zorder=3)
-    bo = [s_vals[i] + o_vals[i] for i in xs]
-    ax.bar(xs, r_vals, bottom=bo, width=w, color=HEX_SLATE, label="routine (110)", zorder=3)
-    ax.bar(
-        xs, free_vals, width=w, color=HEX_GREEN_SOFT,
-        edgecolor=HEX_GREEN, linewidth=1.5, linestyle=(0, (4, 3)),
-        label="walk-in buffer (20)", zorder=3,
-    )
-
-    for i in xs:
-        tot = s_vals[i] + o_vals[i] + r_vals[i]
-        if tot > 0:
-            ax.text(i, tot + 1.8, str(tot), ha="center", va="bottom",
-                    fontsize=11.5, fontweight="bold", color=HEX_INK)
-        elif free_vals[i] > 0:
-            ax.text(i, free_vals[i] + 1.8, f"{free_vals[i]} open", ha="center", va="bottom",
-                    fontsize=10.5, fontweight="bold", color=HEX_GREEN)
-
-    # Clean Monday annotation
-    ax.text(0, s_vals[0] / 2, "24\nbays", ha="center", va="center",
-            fontsize=8.5, fontweight="bold", color=HEX_WHITE, linespacing=1.05)
-
-    ax.set_ylim(0, 78)
-    ax.set_yticks([0, 20, 40, 60])
-    ax.tick_params(axis="y", colors=HEX_FAINT, labelsize=10, length=0, pad=8)
-    ax.set_xticks(xs)
-    ax.set_xticklabels(labels, fontsize=10.5, fontweight="bold", color=HEX_BODY, linespacing=1.2)
-    ax.tick_params(axis="x", length=0, pad=10)
-
-    ax.yaxis.grid(True, color=HEX_LINE, linewidth=0.8, zorder=0)
-    for spine in ("top", "right", "left"):
-        ax.spines[spine].set_visible(False)
-    ax.spines["bottom"].set_color(HEX_INK)
-    ax.spines["bottom"].set_linewidth(1.4)
-
-    ax.legend(
-        loc="upper right", bbox_to_anchor=(1.0, 1.02),
-        ncol=2, frameon=False, fontsize=9.2, handlelength=1.1, handletextpad=0.5, columnspacing=1.2,
-    )
-
-    plt.tight_layout(pad=0.55)
-    fig.savefig(out, dpi=300, facecolor=HEX_WHITE)
-    plt.close(fig)
-    return out
+def glass(
+    slide, x: float, y: float, w: float, h: float, *,
+    tint: str = WHITE, alpha: float = 6.5,
+    border: str = WHITE, border_alpha: float = 16.0, border_pt: float = 0.85,
+    radius: float = 0.045, top_sheen: bool = True,
+):
+    shp = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(x), Inches(y), Inches(w), Inches(h))
+    shp.adjustments[0] = radius
+    _set_fill_alpha(shp, tint, alpha)
+    _set_line_alpha(shp, border, border_pt, border_alpha)
+    shp.shadow.inherit = False
+    if top_sheen:
+        # Subtle specular top edge highlight (classic glassmorphism finish)
+        sheen = slide.shapes.add_shape(
+            MSO_SHAPE.RECTANGLE,
+            Inches(x + 0.14), Inches(y + 0.008), Inches(max(w - 0.28, 0.2)), Inches(0.012),
+        )
+        _set_fill_alpha(sheen, WHITE, 22.0)
+        sheen.line.fill.background()
+        sheen.shadow.inherit = False
+    return shp
 
 
-# --- PowerPoint primitives ---
-
-def set_bg(slide, hex_color: str) -> None:
-    fill = slide.background.fill
-    fill.solid()
-    fill.fore_color.rgb = rgb(hex_color)
-
-
-def rect(slide, x: float, y: float, w: float, h: float, *,
-         fill_color: str | None = None, line_color: str | None = None,
-         line_pt: float = 0.75, rounded: bool = False):
-    kind = MSO_SHAPE.ROUNDED_RECTANGLE if rounded else MSO_SHAPE.RECTANGLE
+def flat_rect(slide, x: float, y: float, w: float, h: float, *,
+              color: str, alpha: float = 100.0, radius: float = 0.0):
+    kind = MSO_SHAPE.ROUNDED_RECTANGLE if radius > 0 else MSO_SHAPE.RECTANGLE
     shp = slide.shapes.add_shape(kind, Inches(x), Inches(y), Inches(w), Inches(h))
-    if rounded:
-        shp.adjustments[0] = 0.04
-    if fill_color is None:
-        shp.fill.background()
-    else:
+    if radius > 0:
+        shp.adjustments[0] = radius
+    if alpha >= 99.9:
         shp.fill.solid()
-        shp.fill.fore_color.rgb = rgb(fill_color)
-    if line_color is None:
-        shp.line.fill.background()
+        shp.fill.fore_color.rgb = rgb(color)
     else:
-        shp.line.color.rgb = rgb(line_color)
-        shp.line.width = Pt(line_pt)
+        _set_fill_alpha(shp, color, alpha)
+    shp.line.fill.background()
     shp.shadow.inherit = False
     return shp
 
 
-def line_h(slide, x: float, y: float, w: float, color: str = HEX_LINE, thickness_in: float = 0.014) -> None:
-    rect(slide, x, y, w, thickness_in, fill_color=color)
-
-
 def textbox(
     slide, x: float, y: float, w: float, h: float, text: str, *,
-    size: float = 12, bold: bool = False, color: str = HEX_INK,
+    size: float = 12, bold: bool = False, italic: bool = False, color: str = WHITE,
     font: str = FONT_SANS, align: PP_ALIGN = PP_ALIGN.LEFT,
-    valign: MSO_ANCHOR = MSO_ANCHOR.TOP, line_spacing: float = 1.18,
+    valign: MSO_ANCHOR = MSO_ANCHOR.TOP, line_spacing: float = 1.2,
     letter_spacing_pt: float = 0.0,
 ):
     tb = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
@@ -251,25 +142,26 @@ def textbox(
     p = tf.paragraphs[0]
     p.alignment = align
     p.line_spacing = line_spacing
-    run = p.add_run()
-    run.text = text
-    run.font.name = font
-    run.font.size = Pt(size)
-    run.font.bold = bold
-    run.font.color.rgb = rgb(color)
+    r = p.add_run()
+    r.text = text
+    r.font.name = font
+    r.font.size = Pt(size)
+    r.font.bold = bold
+    r.font.italic = italic
+    r.font.color.rgb = rgb(color)
     if letter_spacing_pt:
-        rPr = run._r.get_or_add_rPr()
+        rPr = r._r.get_or_add_rPr()
         rPr.set("spc", str(int(letter_spacing_pt * 100)))
     return tb
 
 
 def rich_textbox(
     slide, x: float, y: float, w: float, h: float,
-    runs: list[tuple[str, float, bool, str, str]], *,
+    runs: list[tuple[str, float, bool, bool, str, str]], *,
     align: PP_ALIGN = PP_ALIGN.LEFT, valign: MSO_ANCHOR = MSO_ANCHOR.TOP,
-    line_spacing: float = 1.25,
+    line_spacing: float = 1.15,
 ):
-    """runs: list of (text, size_pt, bold, hex_color, font_name)."""
+    """runs: list of (text, size_pt, bold, italic, hex_color, font_name)."""
     tb = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
     tf = tb.text_frame
     tf.word_wrap = True
@@ -278,659 +170,666 @@ def rich_textbox(
     p = tf.paragraphs[0]
     p.alignment = align
     p.line_spacing = line_spacing
-    for txt, sz, bld, col, fnt in runs:
+    for txt, sz, bld, itl, col, fnt in runs:
         r = p.add_run()
         r.text = txt
         r.font.name = fnt
         r.font.size = Pt(sz)
         r.font.bold = bld
+        r.font.italic = itl
         r.font.color.rgb = rgb(col)
     return tb
 
 
+def add_bg(slide, bg_path: Path) -> None:
+    slide.shapes.add_picture(str(bg_path), Inches(0), Inches(0), width=SLIDE_W, height=SLIDE_H)
+
+
+def add_brand_lockup(slide, t_white_path: Path, zero_path: Path, x: float, y: float, scale: float = 1.0) -> None:
+    """Crisp Tesla T  |  Ø ZERO wordmark lockup."""
+    th = 0.28 * scale
+    slide.shapes.add_picture(str(t_white_path), Inches(x), Inches(y), height=Inches(th))
+    textbox(slide, x + th + 0.08 * scale, y + 0.02 * scale, 1.05 * scale, th,
+            "TESLA", size=9.2 * scale, bold=True, color=WHITE, letter_spacing_pt=2.6 * scale,
+            valign=MSO_ANCHOR.MIDDLE)
+    flat_rect(slide, x + th + 0.92 * scale, y + 0.05 * scale, 0.012, th - 0.10 * scale,
+              color=WHITE, alpha=28.0)
+    slide.shapes.add_picture(
+        str(zero_path), Inches(x + th + 1.06 * scale), Inches(y + 0.04 * scale),
+        height=Inches(th - 0.08 * scale),
+    )
+    textbox(slide, x + th + 1.32 * scale, y + 0.02 * scale, 0.95 * scale, th,
+            "ZERO", size=9.2 * scale, bold=True, color=RED_BRIGHT, letter_spacing_pt=2.6 * scale,
+            valign=MSO_ANCHOR.MIDDLE)
+
+
 def slide_chrome(
-    slide, *, eyebrow: str, headline: str, page: str, source: str,
-    dark: bool = False, tag: str | None = None,
+    slide, *, bg_path: Path, t_white: Path, zero_mark: Path,
+    eyebrow: str, headline_runs: list[tuple[str, float, bool, bool, str, str]],
+    page: str, source: str, pill: str | None = None,
 ) -> None:
-    set_bg(slide, HEX_DARK if dark else HEX_WHITE)
+    add_bg(slide, bg_path)
+    # Top bar: brand lockup on left, eyebrow / pill on right
+    add_brand_lockup(slide, t_white, zero_mark, MX, 0.36, scale=0.88)
+    if pill:
+        pw = max(len(pill) * 0.082 + 0.42, 1.4)
+        glass(slide, 13.333 - MX - pw, 0.34, pw, 0.28, tint=WHITE, alpha=7,
+              border=WHITE, border_alpha=18, radius=0.48, top_sheen=False)
+        textbox(slide, 13.333 - MX - pw, 0.34, pw, 0.28, pill.upper(),
+                size=7.4, bold=True, color=SILVER, align=PP_ALIGN.CENTER,
+                valign=MSO_ANCHOR.MIDDLE, letter_spacing_pt=1.0)
+
     # Eyebrow
-    textbox(
-        slide, MARGIN_X, 0.48, 8.0, 0.28, eyebrow.upper(),
-        size=9.5, bold=True, color=HEX_RED_DARK if dark else HEX_RED,
-        letter_spacing_pt=1.5,
-    )
-    if tag:
-        textbox(
-            slide, 13.333 - MARGIN_X - 3.2, 0.48, 3.2, 0.28, tag.upper(),
-            size=9, bold=True, color=HEX_FAINT if dark else HEX_MUTED,
-            align=PP_ALIGN.RIGHT, letter_spacing_pt=1.0, font=FONT_MONO,
-        )
-    # Headline
-    textbox(
-        slide, MARGIN_X, 0.80, CONTENT_W, 0.86, headline,
-        size=25, bold=True, color=HEX_WHITE if dark else HEX_INK,
-        line_spacing=1.08,
-    )
-    # Hairline rule
-    line_h(slide, MARGIN_X, 1.78, CONTENT_W, color=HEX_DARK_LINE if dark else HEX_INK, thickness_in=0.018)
+    textbox(slide, MX, 0.80, 7.0, 0.24, eyebrow.upper(),
+            size=8.4, bold=True, color=RED_BRIGHT, letter_spacing_pt=2.0)
+
+    # Instrument Serif Display Headline
+    rich_textbox(slide, MX, 1.04, CW, 0.72, headline_runs, line_spacing=1.04)
+
+    # Subtle glass hairline rule
+    flat_rect(slide, MX, 1.84, CW, 0.012, color=WHITE, alpha=16.0)
+
     # Footer
-    line_h(slide, MARGIN_X, 6.92, CONTENT_W, color=HEX_DARK_LINE if dark else HEX_LINE, thickness_in=0.010)
-    textbox(
-        slide, MARGIN_X, 7.00, 10.2, 0.30, source,
-        size=8, color="#6B7280" if dark else HEX_FAINT,
-    )
-    textbox(
-        slide, 13.333 - MARGIN_X - 0.8, 7.00, 0.8, 0.30, page,
-        size=8.5, bold=True, color="#6B7280" if dark else HEX_FAINT,
-        align=PP_ALIGN.RIGHT, font=FONT_MONO,
-    )
+    flat_rect(slide, MX, 6.96, CW, 0.010, color=WHITE, alpha=12.0)
+    textbox(slide, MX, 7.03, 10.6, 0.26, source, size=7.4, color=FAINT)
+    textbox(slide, 13.333 - MX - 0.9, 7.03, 0.9, 0.26, page,
+            size=8, bold=True, color=SILVER, align=PP_ALIGN.RIGHT, letter_spacing_pt=1.0)
 
 
-def so_what_bar(slide, lead: str, body: str, y: float = 6.18) -> None:
-    rect(slide, MARGIN_X, y, CONTENT_W, 0.56, fill_color=HEX_BAND)
-    rect(slide, MARGIN_X, y, 0.055, 0.56, fill_color=HEX_RED)
+def glass_takeaway(slide, lead: str, body: str, y: float = 6.20) -> None:
+    glass(slide, MX, y, CW, 0.56, tint=RED, alpha=9.0,
+          border=RED, border_alpha=36.0, border_pt=0.9, radius=0.10, top_sheen=False)
+    flat_rect(slide, MX + 0.01, y + 0.11, 0.055, 0.34, color=RED, radius=0.35)
     rich_textbox(
-        slide, MARGIN_X + 0.22, y + 0.06, CONTENT_W - 0.38, 0.44,
+        slide, MX + 0.24, y + 0.05, CW - 0.42, 0.46,
         [
-            (f"{lead}  ", 10.5, True, HEX_RED, FONT_SANS),
-            (body, 10.5, False, HEX_BODY, FONT_SANS),
+            (f"{lead}  ", 9.4, True, False, RED_BRIGHT, FONT_SANS),
+            (body, 9.4, False, False, "#E5E7EB", FONT_SANS),
         ],
-        valign=MSO_ANCHOR.MIDDLE, line_spacing=1.18,
+        valign=MSO_ANCHOR.MIDDLE, line_spacing=1.2,
     )
 
 
 def build_deck() -> Path:
-    register_geist_for_matplotlib()
+    register_fonts()
+    t_red = make_tesla_t_logo("tesla_t_red.png", RED)
+    t_white = make_tesla_t_logo("tesla_t_white.png", WHITE)
+    zero_mark = make_zero_mark("zero_mark.png")
+    bg_cover = make_backdrop("cover")
+    bg_right = make_backdrop("red_right")
+    bg_left = make_backdrop("red_left")
+    bg_dual = make_backdrop("dual")
 
     summary = json.loads((ROOT / "outputs/summary.json").read_text(encoding="utf-8"))
     sched = json.loads((ROOT / "outputs/schedule_summary.json").read_text(encoding="utf-8"))
     safety = json.loads((ROOT / "outputs/safety_comparison_summary.json").read_text(encoding="utf-8"))
     or_sum = json.loads((ROOT / "outputs/openrouter_summary.json").read_text(encoding="utf-8"))
 
-    recall_png = make_recall_chart(safety)
-    sched_png = make_schedule_chart(sched)
+    recall_png = make_recall_chart_dark(safety)
+    sched_png = make_schedule_chart_dark(sched)
 
     prs = Presentation()
     prs.slide_width = SLIDE_W
     prs.slide_height = SLIDE_H
     blank = prs.slide_layouts[6]
 
-    SRC = "Source: Overnight Fault Message Batch (16 Nov 2026, n=300) · Open Service Slots (16–21 Nov 2026, n=320) · Acceptance Tests (n=18)"
+    SRC = "Source: Overnight Fault Message Batch (16 Nov 2026, n=300)  ·  Open Service Slots (16–21 Nov 2026, n=320)  ·  Acceptance Tests (n=18)"
 
-    # ------------------------------------------------------------------
-    # SLIDE 1 — COVER (Dark architectural)
-    # ------------------------------------------------------------------
+    # ==================================================================
+    # SLIDE 1 — COVER (Tesla Red emblem + ZERO + Instrument Serif Hero)
+    # ==================================================================
     s = prs.slides.add_slide(blank)
-    set_bg(s, HEX_DARK)
-    # Crisp minimal top accent bar (red square + label)
-    rect(s, MARGIN_X, 0.62, 0.14, 0.14, fill_color=HEX_RED)
-    textbox(s, MARGIN_X + 0.26, 0.56, 6.0, 0.28, "SERVICE OPERATIONS  /  TESLA.ZERO",
-            size=9.5, bold=True, color="#D1D5DB", letter_spacing_pt=1.8)
-    textbox(s, 13.333 - MARGIN_X - 3.4, 0.56, 3.4, 0.28, "16–21 NOV 2026  ·  LIVE PROTOTYPE",
-            size=8.5, bold=False, color="#6B7280", align=PP_ALIGN.RIGHT,
-            font=FONT_MONO, letter_spacing_pt=0.6)
+    add_bg(s, bg_cover)
 
-    # Display title — subtle Geist-specimen baseline hairlines behind title
-    for hy in (2.06, 2.70, 2.86, 3.52, 3.68, 3.84):
-        line_h(s, MARGIN_X, hy, CONTENT_W, color="#16191F", thickness_in=0.008)
+    # Top lockup & pill
+    add_brand_lockup(s, t_white, zero_mark, MX, 0.56, scale=1.08)
+    glass(s, 13.333 - MX - 2.35, 0.54, 2.35, 0.34, tint=WHITE, alpha=7,
+          border=WHITE, border_alpha=20, radius=0.45, top_sheen=False)
+    textbox(s, 13.333 - MX - 2.35, 0.54, 2.35, 0.34, "LIVE PROTOTYPE  ·  2026",
+            size=7.6, bold=True, color=SILVER, align=PP_ALIGN.CENTER,
+            valign=MSO_ANCHOR.MIDDLE, letter_spacing_pt=1.2)
+
+    # Monumental right-side Tesla T watermark (crisp subtle sculptural emblem)
+    s.shapes.add_picture(str(t_red), Inches(8.88), Inches(1.48), width=Inches(3.40))
+
+    # Hero Instrument Serif Display Title
     rich_textbox(
-        s, MARGIN_X, 2.02, 10.6, 2.15,
+        s, MX, 1.88, 8.2, 2.35,
         [
-            ("Every brake warning\n", 56, True, HEX_WHITE, FONT_SANS),
-            ("fixed first.", 56, True, HEX_RED, FONT_SANS),
+            ("Every brake warning,\n", 66, False, False, WHITE, FONT_SERIF),
+            ("fixed first.", 68, False, True, RED_BRIGHT, FONT_SERIF),
         ],
-        line_spacing=1.02,
+        line_spacing=0.98,
     )
     textbox(
-        s, MARGIN_X, 4.18, 8.2, 0.90,
-        "The Morning Fault Queue turns 300 messy overnight car messages into a safety-first, "
-        "fully booked week — so no driver with failing brakes waits behind a wiper question.",
-        size=15, color="#9CA3AF", line_spacing=1.42,
+        s, MX, 4.18, 7.25, 0.85,
+        "Morning Fault Queue by Tesla Zero transforms 300 overnight vehicle messages "
+        "into a safety-first, fully scheduled week — so no failing brake waits behind a wiper question.",
+        size=12.6, color=SILVER, line_spacing=1.52,
     )
 
-    # Hairline + 4 KPI columns
-    line_h(s, MARGIN_X, 5.65, CONTENT_W, color=HEX_DARK_LINE, thickness_in=0.015)
+    # Frosted glass KPI dock across bottom
+    glass(s, MX, 5.48, CW, 1.32, tint=WHITE, alpha=7.0,
+          border=WHITE, border_alpha=20.0, border_pt=0.95, radius=0.08)
     kpis = [
-        (str(summary["total_messages"]), "Overnight messages sorted", HEX_WHITE),
-        ("100%", "Recall vs. 60 hand-checked", HEX_GREEN_DARK),
-        (f"{sched['day1_bay_slots_used_by_safety']}/{sched['day1_bay_slots_total']}", "Monday bays to safety", HEX_RED_DARK),
-        (str(sched["duplicate_slot_bookings"]), "Double bookings", HEX_GREEN_DARK),
+        (str(summary["total_messages"]), "Overnight messages", WHITE),
+        ("100%", "Recall vs. 60 hand-checked", GREEN_SOFT),
+        (f"{sched['day1_bay_slots_used_by_safety']}/{sched['day1_bay_slots_total']}", "Monday bays to safety", RED_BRIGHT),
+        (str(sched["duplicate_slot_bookings"]), "Double bookings", GREEN_SOFT),
     ]
-    cw = CONTENT_W / 4
+    kw = CW / 4
     for i, (val, lbl, col) in enumerate(kpis):
-        x = MARGIN_X + i * cw
-        textbox(s, x, 5.90, cw - 0.2, 0.62, val, size=32, bold=True, color=col)
-        textbox(s, x, 6.52, cw - 0.2, 0.28, lbl.upper(), size=8.5, color="#6B7280", letter_spacing_pt=0.8)
+        x = MX + i * kw
+        textbox(s, x + 0.36, 5.72, kw - 0.5, 0.56, val, size=29, bold=True, color=col)
+        textbox(s, x + 0.36, 6.32, kw - 0.5, 0.24, lbl.upper(),
+                size=7.6, bold=True, color=MUTED, letter_spacing_pt=1.0)
+        if i < 3:
+            flat_rect(s, x + kw, 5.76, 0.010, 0.76, color=WHITE, alpha=14.0)
 
-    # ------------------------------------------------------------------
-    # SLIDE 2 — THE PROBLEM (Before vs After)
-    # ------------------------------------------------------------------
+    # ==================================================================
+    # SLIDE 2 — THE PROBLEM (Before vs After glass panels)
+    # ==================================================================
     s = prs.slides.add_slide(blank)
     slide_chrome(
-        s,
-        eyebrow="The problem",
-        tag="Before vs. After",
-        headline="Yesterday, 191 routine messages could sit ahead of a brake fault.",
-        page="01",
-        source=SRC,
+        s, bg_path=bg_left, t_white=t_white, zero_mark=zero_mark,
+        eyebrow="The problem", pill="Before vs. After",
+        headline_runs=[
+            ("Yesterday, 191 routine messages could sit ahead of a ", 31, False, False, WHITE, FONT_SERIF),
+            ("brake fault.", 31, False, True, RED_BRIGHT, FONT_SERIF),
+        ],
+        page="01", source=SRC,
     )
-    textbox(s, MARGIN_X, 1.98, CONTENT_W, 0.26,
-            "ACTUAL QUEUE POSITION FOR MSG-10292  ·  CAR PULLS WHEN BRAKING HARD (ALERT CODE: NONE)",
-            size=8.5, bold=True, color=HEX_FAINT, font=FONT_MONO, letter_spacing_pt=0.5)
 
-    # Left panel — BEFORE
-    lx, py, pw, ph = MARGIN_X, 2.38, 5.45, 3.55
-    rect(s, lx, py, pw, ph, fill_color=HEX_BAND, line_color=HEX_LINE, line_pt=0.75)
-    textbox(s, lx + 0.34, py + 0.26, pw - 0.6, 0.26, "BEFORE  ·  ARRIVAL ORDER (FIFO)",
-            size=9, bold=True, color=HEX_MUTED, letter_spacing_pt=1.2)
-    before_rows = [
-        ("#001", "Wiper arm grinding noise", False),
-        ("#003", "Charge port latch sticks", False),
-        ("#005", "Cabin heat slow to warm", False),
-    ]
+    lx, py, pw, ph = MX, 2.18, 5.50, 3.74
+    # Before glass card
+    glass(s, lx, py, pw, ph, tint=WHITE, alpha=5.0, border=WHITE, border_alpha=16.0, radius=0.05)
+    textbox(s, lx + 0.34, py + 0.26, pw - 0.68, 0.24, "BEFORE  ·  ARRIVAL ORDER (FIFO)",
+            size=8.2, bold=True, color=MUTED, letter_spacing_pt=1.4)
     ry = py + 0.68
-    for num, txt, _ in before_rows:
-        rect(s, lx + 0.34, ry, pw - 0.68, 0.50, fill_color=HEX_WHITE, line_color=HEX_LINE, line_pt=0.6)
-        textbox(s, lx + 0.52, ry + 0.12, 0.72, 0.26, num, size=10.5, bold=True, color=HEX_FAINT, font=FONT_MONO)
-        textbox(s, lx + 1.24, ry + 0.12, pw - 1.7, 0.26, txt, size=11, color=HEX_BODY)
-        ry += 0.60
-    textbox(s, lx + 0.34, ry + 0.04, pw - 0.68, 0.30,
-            "188 more non-safety messages ahead in line",
-            size=9.5, color=HEX_FAINT, align=PP_ALIGN.CENTER)
-    rect(s, lx + 0.34, py + 2.74, pw - 0.68, 0.56, fill_color=HEX_RED_SOFT, line_color=HEX_RED, line_pt=1.2)
-    textbox(s, lx + 0.52, py + 2.89, 0.72, 0.26, "#299", size=11.5, bold=True, color=HEX_RED, font=FONT_MONO)
-    textbox(s, lx + 1.24, py + 2.89, pw - 1.7, 0.26, "Car pulls when braking hard", size=11.5, bold=True, color=HEX_RED)
+    for pos, msg_txt in [("#001", "Wiper arm grinding noise"), ("#003", "Charge port latch sticks"), ("#005", "Cabin heat slow to warm")]:
+        glass(s, lx + 0.34, ry, pw - 0.68, 0.52, tint=WHITE, alpha=5.0, border=WHITE, border_alpha=10.0, radius=0.14, top_sheen=False)
+        textbox(s, lx + 0.52, ry + 0.14, 0.72, 0.24, pos, size=9.6, bold=True, color=MUTED)
+        textbox(s, lx + 1.24, ry + 0.14, pw - 1.72, 0.24, msg_txt, size=10.2, color=SILVER)
+        ry += 0.62
+    textbox(s, lx + 0.34, ry + 0.04, pw - 0.68, 0.26,
+            "· · ·   188 more routine messages ahead in line   · · ·",
+            size=8.6, color=FAINT, align=PP_ALIGN.CENTER)
+    glass(s, lx + 0.34, py + 2.86, pw - 0.68, 0.58, tint=RED, alpha=18.0,
+          border=RED, border_alpha=70.0, border_pt=1.2, radius=0.14, top_sheen=False)
+    textbox(s, lx + 0.52, py + 3.01, 0.72, 0.26, "#299", size=10.6, bold=True, color=RED_BRIGHT)
+    textbox(s, lx + 1.24, py + 3.01, pw - 1.72, 0.26, "Car pulls when braking hard  (MSG-10292)",
+            size=10.2, bold=True, color=WHITE)
 
-    # Center minimal arrow
-    textbox(s, MARGIN_X + pw + 0.10, py + 1.48, 0.73, 0.50, "→",
-            size=24, bold=True, color=HEX_INK, align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE)
+    # Center arrow badge
+    glass(s, MX + pw + 0.20, py + 1.59, 0.50, 0.50, tint=WHITE, alpha=9.0,
+          border=WHITE, border_alpha=24.0, radius=0.50, top_sheen=False)
+    textbox(s, MX + pw + 0.20, py + 1.59, 0.50, 0.50, "→", size=16, bold=True, color=WHITE,
+            align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE)
 
-    # Right panel — AFTER
-    rx = MARGIN_X + pw + 0.93
-    rect(s, rx, py, pw, ph, fill_color=HEX_DARK)
-    textbox(s, rx + 0.34, py + 0.26, pw - 0.6, 0.26, "AFTER  ·  SAFETY-FIRST QUEUE",
-            size=9, bold=True, color=HEX_RED_DARK, letter_spacing_pt=1.2)
-    after_tiers = [
-        ("#1 – 108", "All safety faults first", "Brakes, steering, stability & heat/smell hazards", HEX_RED, HEX_WHITE, "#FEE2E2"),
-        ("#109 – 190", "Book this week (soon)", "Wiper view, charge ports, repeated reboots", HEX_AMBER_BAR, HEX_WHITE, "#FEF3C7"),
-        ("#191 – 300", "Standard queue (routine)", "Rattles, app logins, range questions", "#252D38", HEX_WHITE, "#CBD5E1"),
+    # After glass card
+    rx = MX + pw + 0.90
+    glass(s, rx, py, pw, ph, tint=WHITE, alpha=7.0, border=WHITE, border_alpha=22.0, radius=0.05)
+    textbox(s, rx + 0.34, py + 0.26, pw - 0.68, 0.24, "AFTER  ·  TESLA ZERO SAFETY-FIRST QUEUE",
+            size=8.2, bold=True, color=RED_BRIGHT, letter_spacing_pt=1.4)
+    tiers = [
+        ("#1 – 108", "All safety faults first", "Brakes, steering, stability & heat / smell hazards", RED, 82.0),
+        ("#109 – 190", "Book this week (soon)", "Wiper visibility, charge ports, repeated reboots", AMBER, 68.0),
+        ("#191 – 300", "Standard queue (routine)", "Rattles, app logins, range questions", SLATE, 55.0),
     ]
     ry = py + 0.72
-    for span, ttl, sub, bgc, tc, sc in after_tiers:
-        rect(s, rx + 0.34, ry, pw - 0.68, 0.70, fill_color=bgc)
-        textbox(s, rx + 0.54, ry + 0.11, 1.35, 0.26, span, size=10.5, bold=True, color=tc, font=FONT_MONO)
-        textbox(s, rx + 1.88, ry + 0.10, pw - 2.4, 0.26, ttl, size=12, bold=True, color=tc)
-        textbox(s, rx + 1.88, ry + 0.38, pw - 2.4, 0.24, sub, size=9.5, color=sc)
-        ry += 0.84
-    textbox(s, rx + 0.34, py + 3.12, pw - 0.68, 0.26,
-            "Zero safety faults wait behind routine questions.",
-            size=10, bold=True, color=HEX_GREEN_DARK)
+    for rng, ttl, sub, col, alf in tiers:
+        flat_rect(s, rx + 0.34, ry, pw - 0.68, 0.74, color=col, alpha=alf, radius=0.10)
+        textbox(s, rx + 0.54, ry + 0.12, 1.32, 0.24, rng, size=9.6, bold=True, color=WHITE)
+        textbox(s, rx + 1.88, ry + 0.11, pw - 2.38, 0.24, ttl, size=10.8, bold=True, color=WHITE)
+        textbox(s, rx + 1.88, ry + 0.40, pw - 2.38, 0.22, sub, size=8.6, color="#F3F4F6")
+        ry += 0.88
+    textbox(s, rx + 0.34, py + 3.30, pw - 0.68, 0.24,
+            "Zero safety faults wait behind routine questions.", size=9.4, bold=True, color=GREEN_SOFT)
 
-    so_what_bar(
+    glass_takeaway(
         s, "SO WHAT",
-        "First-come, first-served treats a soft brake pedal like a rattling dashboard. "
-        "Safety-first triage puts drivers at risk at the front from minute one.",
+        "First-come, first-served treats a soft brake pedal like a rattling dash. "
+        "Safety-first triage puts drivers at risk straight to the front.",
     )
 
-    # ------------------------------------------------------------------
-    # SLIDE 3 — IN DRIVERS' OWN WORDS (Dark editorial grid)
-    # ------------------------------------------------------------------
+    # ==================================================================
+    # SLIDE 3 — IN DRIVERS' OWN WORDS (Glass quote mosaic)
+    # ==================================================================
     s = prs.slides.add_slide(blank)
     slide_chrome(
-        s,
-        eyebrow="In drivers' own words",
-        tag="Tone vs. Risk",
-        headline="The quietest message can hide the biggest danger.",
+        s, bg_path=bg_dual, t_white=t_white, zero_mark=zero_mark,
+        eyebrow="In drivers' own words", pill="Tone vs. Risk",
+        headline_runs=[
+            ("The quietest message can hide the ", 31, False, False, WHITE, FONT_SERIF),
+            ("biggest danger.", 31, False, True, RED_BRIGHT, FONT_SERIF),
+        ],
         page="02",
         source="Real quotes from Overnight Fault Message Batch (16 Nov 2026) and Stage 4 Acceptance Test set (n=18).",
-        dark=True,
     )
 
     quotes = [
-        ("MSG-10309 · NONE", "SAFETY_URGENT", HEX_RED,
+        ("MSG-10309 · NONE", "SAFETY_URGENT", RED_BRIGHT, RED,
          "“Lovely Tahoe trip… the pedal goes further down… faint grinding at a stop. No rush at all!”",
          "Hidden brake fault caught"),
-        ("MSG-10304 · NONE", "SAFETY_URGENT", HEX_RED,
+        ("MSG-10304 · NONE", "SAFETY_URGENT", RED_BRIGHT, RED,
          "“Small thing and no hurry… steering feels heavier and drifts right on the highway.”",
          "Hidden steering fault caught"),
-        ("MSG-10090 · HVAC_w003", "SAFETY_URGENT", HEX_RED,
+        ("MSG-10090 · HVAC_w003", "SAFETY_URGENT", RED_BRIGHT, RED,
          "“Every time I start the car the heater blows a burnt smell out of the vents…”",
-         "Fire / thermal hazard caught"),
-        ("MSG-10301 · WIP_w001", "SOON", HEX_AMBER_DARK,
+         "Thermal / fire hazard caught"),
+        ("MSG-10301 · WIP_w001", "SOON", AMBER_SOFT, AMBER,
          "“This is ridiculous! Wipers are smearing on 880. Call me TODAY or I’ll lose my mind!”",
-         "Angry, not a brake fault"),
-        ("MSG-10305 · UI_a004", "SOON", HEX_AMBER_DARK,
+         "Angry tone — not a brake fault"),
+        ("MSG-10305 · UI_a004", "SOON", AMBER_SOFT, AMBER,
          "“I am honestly furious. The touchscreen freezes and reboots over and over.”",
          "Priority UI fix, not safety bay"),
-        ("MSG-10166 · NONE", "DECOY FILTERED", "#94A3B8",
-         "“Horrible grinding noise… sounds like something is about to snap!” (when wiper parks)",
-         "Excluded from brake grinding rule"),
+        ("MSG-10166 · NONE", "DECOY FILTERED", SILVER, SLATE,
+         "“Horrible grinding noise… sounds like it’ll snap!” (when the wiper parks)",
+         "Excluded from brake rule"),
     ]
-    qw = (CONTENT_W - 0.60) / 3
-    qh = 1.94
-    for idx, (meta, status, scol, quote, outcome) in enumerate(quotes):
-        col = idx % 3
-        row = idx // 3
-        x = MARGIN_X + col * (qw + 0.30)
-        y = 2.06 + row * (qh + 0.24)
-        rect(s, x, y, qw, qh, fill_color=HEX_DARK_SURF, line_color=HEX_DARK_LINE, line_pt=0.75)
-        rect(s, x, y, qw, 0.045, fill_color=scol)
-        textbox(s, x + 0.24, y + 0.18, qw - 1.55, 0.24, meta, size=8, color="#8A94A6", font=FONT_MONO)
-        textbox(s, x + qw - 1.52, y + 0.18, 1.28, 0.24, status, size=7.2, bold=True, color=scol,
-                align=PP_ALIGN.RIGHT, font=FONT_MONO)
-        textbox(s, x + 0.24, y + 0.52, qw - 0.48, 0.90, quote, size=10.8, color="#F3F4F6", line_spacing=1.34)
-        line_h(s, x + 0.24, y + 1.48, qw - 0.48, color=HEX_DARK_LINE, thickness_in=0.008)
-        textbox(s, x + 0.24, y + 1.58, qw - 0.48, 0.24, f"→  {outcome}", size=9.2, bold=True, color=scol)
+    qw = (CW - 0.56) / 3
+    qh = 2.02
+    for idx, (meta, status, scol, barcol, quote, outcome) in enumerate(quotes):
+        col, row = idx % 3, idx // 3
+        x = MX + col * (qw + 0.28)
+        y = 2.08 + row * (qh + 0.24)
+        glass(s, x, y, qw, qh, tint=WHITE, alpha=6.0, border=WHITE, border_alpha=17.0, radius=0.06)
+        flat_rect(s, x + 0.24, y, 0.72, 0.045, color=barcol)
+        textbox(s, x + 0.24, y + 0.19, qw - 1.65, 0.22, meta, size=7.2, color=MUTED, letter_spacing_pt=0.4)
+        textbox(s, x + qw - 1.60, y + 0.19, 1.36, 0.22, status, size=6.8, bold=True, color=scol, align=PP_ALIGN.RIGHT)
+        textbox(s, x + 0.24, y + 0.52, qw - 0.48, 0.96, quote, size=10.2, italic=True, color="#F3F4F6", line_spacing=1.38)
+        flat_rect(s, x + 0.24, y + 1.56, qw - 0.48, 0.008, color=WHITE, alpha=12.0)
+        textbox(s, x + 0.24, y + 1.65, qw - 0.48, 0.24, f"→  {outcome}", size=8.4, bold=True, color=scol)
 
     textbox(
-        s, MARGIN_X, 6.46, CONTENT_W, 0.28,
-        "Polite, messy, or furious — the queue ranks actual fault risk, never the driver's volume.",
-        size=10.8, color="#9CA3AF", align=PP_ALIGN.CENTER,
+        s, MX, 6.50, CW, 0.28,
+        "Polite, messy, or furious — Tesla Zero reads the actual fault, never the driver's volume.",
+        size=10, color=MUTED, align=PP_ALIGN.CENTER,
     )
 
-    # ------------------------------------------------------------------
-    # SLIDE 4 — RECALL PROOF (vs Hannah's 60)
-    # ------------------------------------------------------------------
+    # ==================================================================
+    # SLIDE 4 — RECALL PROOF (vs. Hannah's 60)
+    # ==================================================================
     s = prs.slides.add_slide(blank)
     slide_chrome(
-        s,
-        eyebrow="Safety proof",
-        tag="Benchmark: 60 Hand-Checked",
-        headline="Alert codes alone miss 62% of safety faults. Our rules catch all 60.",
-        page="03",
-        source=SRC,
+        s, bg_path=bg_right, t_white=t_white, zero_mark=zero_mark,
+        eyebrow="Safety proof", pill="60 Hand-Checked Faults",
+        headline_runs=[
+            ("Alert codes miss 62% of safety faults. ", 31, False, False, WHITE, FONT_SERIF),
+            ("Our rules catch all 60.", 31, False, True, GREEN_SOFT, FONT_SERIF),
+        ],
+        page="03", source=SRC,
     )
-    textbox(s, MARGIN_X, 1.98, 7.6, 0.26,
-            "EXHIBIT 1  ·  SAFETY FAULTS CAUGHT VS. HANNAH LINDQVIST'S 60 HAND-CHECKED MESSAGES",
-            size=8.5, bold=True, color=HEX_FAINT, font=FONT_MONO, letter_spacing_pt=0.4)
-    s.shapes.add_picture(str(recall_png), Inches(MARGIN_X - 0.12), Inches(2.26), height=Inches(3.66))
+    glass(s, MX, 2.08, 7.80, 3.92, tint=WHITE, alpha=5.5, border=WHITE, border_alpha=17.0, radius=0.04)
+    textbox(s, MX + 0.28, 2.22, 7.2, 0.22, "SAFETY FAULTS CAUGHT VS. HANNAH LINDQVIST'S 60 HAND-CHECKED MESSAGES",
+            size=7.4, bold=True, color=MUTED, letter_spacing_pt=0.9)
+    s.shapes.add_picture(str(recall_png), Inches(MX + 0.16), Inches(2.46), height=Inches(3.40))
 
-    # Right stat column — editorial, no clutter
-    sx, sw = 8.92, 3.66
-    rect(s, sx, 2.34, sw, 3.50, fill_color=HEX_BAND)
-    rect(s, sx, 2.34, sw, 0.05, fill_color=HEX_GREEN)
-    textbox(s, sx + 0.36, 2.66, sw - 0.72, 0.70, "+62 pts", size=40, bold=True, color=HEX_GREEN)
-    textbox(s, sx + 0.36, 3.36, sw - 0.72, 0.32, "recall gain over code-only triage", size=11, color=HEX_BODY)
-    line_h(s, sx + 0.36, 3.86, sw - 0.72, color=HEX_LINE, thickness_in=0.012)
-    textbox(s, sx + 0.36, 4.08, sw - 0.72, 0.62, f"+{safety['full_rules_extra_unchecked']}", size=34, bold=True, color=HEX_INK)
-    textbox(s, sx + 0.36, 4.70, sw - 0.72, 0.28, "additional unchecked rows escalated", size=10.5, color=HEX_BODY)
-    textbox(s, sx + 0.36, 5.02, sw - 0.72, 0.68,
-            "41 safety alert codes\n4 hidden brake / steering\n3 heat / burnt-smell hazards",
-            size=9.2, color=HEX_MUTED, font=FONT_MONO, line_spacing=1.32)
+    sx, sw = MX + 8.08, CW - 8.08
+    glass(s, sx, 2.08, sw, 3.92, tint=WHITE, alpha=6.5, border=WHITE, border_alpha=19.0, radius=0.05)
+    flat_rect(s, sx + 0.34, 2.08, 0.90, 0.045, color=GREEN)
+    textbox(s, sx + 0.34, 2.40, sw - 0.68, 0.68, "+62 pts", size=38, bold=True, color=GREEN_SOFT)
+    textbox(s, sx + 0.34, 3.08, sw - 0.68, 0.28, "recall gain vs. code-only triage", size=9.8, color=SILVER)
+    flat_rect(s, sx + 0.34, 3.58, sw - 0.68, 0.010, color=WHITE, alpha=14.0)
+    textbox(s, sx + 0.34, 3.84, sw - 0.68, 0.62, f"+{safety['full_rules_extra_unchecked']}", size=34, bold=True, color=WHITE)
+    textbox(s, sx + 0.34, 4.46, sw - 0.68, 0.26, "unchecked rows also escalated", size=9.6, color=SILVER)
+    textbox(s, sx + 0.34, 4.84, sw - 0.68, 0.80,
+            "41 safety alert codes\n4 hidden brake / steering\n3 burnt / coolant / heat hazards",
+            size=8.6, color=MUTED, line_spacing=1.45)
 
-    so_what_bar(
+    glass_takeaway(
         s, "SO WHAT",
-        "Dashboard alerts miss polite, code-free brake warnings. Reading the driver's plain-English "
-        "symptoms lifts recall from 38.3% (23/60) to 100.0% (60/60).",
+        "Dashboard alerts miss polite, code-free brake warnings. Reading plain-English symptoms "
+        "lifts recall from 38.3% (23/60) to 100.0% (60/60).",
     )
 
-    # ------------------------------------------------------------------
-    # SLIDE 5 — HOW IT WORKS (5-step clean horizontal pipeline)
-    # ------------------------------------------------------------------
+    # ==================================================================
+    # SLIDE 5 — HOW IT WORKS (5-step frosted glass pipeline)
+    # ==================================================================
     s = prs.slides.add_slide(blank)
     slide_chrome(
-        s,
-        eyebrow="How it works",
-        tag="5-Step Pipeline",
-        headline="Five steps from messy overnight message to a booked service slot.",
+        s, bg_path=bg_left, t_white=t_white, zero_mark=zero_mark,
+        eyebrow="How it works", pill="5-Step Pipeline",
+        headline_runs=[
+            ("Five steps from overnight inbox to a ", 31, False, False, WHITE, FONT_SERIF),
+            ("booked bay.", 31, False, True, RED_BRIGHT, FONT_SERIF),
+        ],
         page="04",
-        source="Repository: github.com/sriharideveloper/tesla.zero · 32/32 automated tests passing.",
+        source="Repository: github.com/sriharideveloper/tesla.zero  ·  32 / 32 automated tests passing.",
     )
 
-    # Connecting hairline across circles
-    line_h(s, MARGIN_X + 1.18, 3.16, CONTENT_W - 2.36, color=HEX_LINE, thickness_in=0.028)
     steps = [
-        ("1", "Validate input", "Check fields and flag cut-off advisor notes for callback.", False),
-        ("2", "Check 6 codes", "Brakes (BRK, ABS), stability (ESP), steering (EPAS).", True),
-        ("3", "Spot hidden risk", "Soft pedal, grinding at stop, pulling, burnt/coolant smell.", True),
-        ("4", "Ignore noise", "Disregard polite phrasing and wiper-grinding decoys.", False),
-        ("5", "Book first slot", "Oldest waiting first; harder jobs get longer bays.", False),
+        ("01", "Read & validate", "Check every field and flag cut-off advisor notes.", False),
+        ("02", "6 safety codes", "Brakes (BRK, ABS), stability (ESP), steering (EPAS).", True),
+        ("03", "Hidden danger", "Soft pedal, grinding at stop, pulling, burnt smell.", True),
+        ("04", "Skip decoys", "Ignore polite phrasing and wiper-grinding noise.", False),
+        ("05", "Book first slot", "Oldest waiting first; harder jobs get longer bays.", False),
     ]
-    sw_step = CONTENT_W / 5
-    for i, (num, title, desc, accent) in enumerate(steps):
-        cx = MARGIN_X + i * sw_step + sw_step / 2
-        csize = 0.78
-        circ = s.shapes.add_shape(
-            MSO_SHAPE.OVAL, Inches(cx - csize / 2), Inches(3.16 - csize / 2),
-            Inches(csize), Inches(csize),
-        )
-        circ.fill.solid()
-        circ.fill.fore_color.rgb = rgb(HEX_RED if accent else HEX_INK)
-        circ.line.fill.background()
-        circ.shadow.inherit = False
-        tf = circ.text_frame
-        tf.vertical_anchor = MSO_ANCHOR.MIDDLE
-        p = tf.paragraphs[0]
-        p.alignment = PP_ALIGN.CENTER
-        r = p.add_run()
-        r.text = num
-        r.font.name = FONT_MONO
-        r.font.size = Pt(18)
-        r.font.bold = True
-        r.font.color.rgb = rgb(HEX_WHITE)
+    step_w = (CW - 0.80) / 5
+    for i, (num, ttl, desc, accent) in enumerate(steps):
+        x = MX + i * (step_w + 0.20)
+        glass(s, x, 2.52, step_w, 2.38,
+              tint=RED if accent else WHITE, alpha=13.0 if accent else 6.0,
+              border=RED if accent else WHITE, border_alpha=46.0 if accent else 17.0,
+              radius=0.07)
+        textbox(s, x + 0.24, 2.78, 0.68, 0.42, num, size=20, bold=True,
+                color=RED_BRIGHT if accent else SILVER)
+        textbox(s, x + 0.24, 3.38, step_w - 0.48, 0.34, ttl, size=11.6, bold=True, color=WHITE)
+        textbox(s, x + 0.24, 3.78, step_w - 0.48, 0.88, desc, size=9.0, color=SILVER, line_spacing=1.42)
+        if i < len(steps) - 1:
+            textbox(s, x + step_w, 3.52, 0.20, 0.36, "›", size=18, bold=True,
+                    color=FAINT, align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE)
 
-        textbox(s, cx - sw_step / 2 + 0.14, 3.80, sw_step - 0.28, 0.34, title,
-                size=12.5, bold=True, color=HEX_INK, align=PP_ALIGN.CENTER)
-        textbox(s, cx - sw_step / 2 + 0.16, 4.18, sw_step - 0.32, 0.80, desc,
-                size=10, color=HEX_MUTED, align=PP_ALIGN.CENTER, line_spacing=1.35)
-
-    # Minimal mono stack strip
-    line_h(s, MARGIN_X, 5.26, CONTENT_W, color=HEX_LINE, thickness_in=0.010)
-    textbox(s, MARGIN_X, 5.44, 1.5, 0.28, "BUILT WITH",
-            size=8.5, bold=True, color=HEX_FAINT, letter_spacing_pt=1.2, valign=MSO_ANCHOR.MIDDLE)
+    # Built-with glass chips
+    textbox(s, MX, 5.38, 1.35, 0.36, "BUILT WITH", size=7.8, bold=True, color=FAINT,
+            letter_spacing_pt=1.4, valign=MSO_ANCHOR.MIDDLE)
     chips = ["Python + Pydantic v2", "OpenRouter (free tier)", "Tool-call booking", "Streamlit", "pytest (32/32)"]
-    ch_x = MARGIN_X + 1.55
+    cx = MX + 1.40
     for c in chips:
-        w = len(c) * 0.088 + 0.44
-        rect(s, ch_x, 5.41, w, 0.34, fill_color=HEX_BAND, line_color=HEX_LINE, line_pt=0.6)
-        textbox(s, ch_x, 5.41, w, 0.34, c, size=8.8, bold=True, color=HEX_BODY,
-                font=FONT_MONO, align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE)
-        ch_x += w + 0.16
+        cw_chip = len(c) * 0.082 + 0.56
+        glass(s, cx, 5.36, cw_chip, 0.40, tint=WHITE, alpha=6.0, border=WHITE, border_alpha=18.0,
+              radius=0.45, top_sheen=False)
+        textbox(s, cx, 5.36, cw_chip, 0.40, c, size=8.4, bold=True, color=SILVER,
+                align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE)
+        cx += cw_chip + 0.16
 
-    so_what_bar(
+    glass_takeaway(
         s, "SO WHAT",
-        "AI helps read fuzzy language, while deterministic rules act as a hard safety floor — "
-        "even if a model misses a fault or hits a rate limit, zero safety faults slip through.",
+        "AI helps read fuzzy language while strict rules act as a safety floor — "
+        "even if a model misses a fault or hits a daily cap, zero safety faults slip through.",
     )
 
-    # ------------------------------------------------------------------
+    # ==================================================================
     # SLIDE 6 — 300 MESSAGES BREAKDOWN
-    # ------------------------------------------------------------------
+    # ==================================================================
     s = prs.slides.add_slide(blank)
     slide_chrome(
-        s,
-        eyebrow="The morning queue",
-        tag="300 Messages Sorted",
-        headline="Every message gets a clear urgency label and its own fix path.",
-        page="05",
-        source=SRC,
+        s, bg_path=bg_dual, t_white=t_white, zero_mark=zero_mark,
+        eyebrow="The morning queue", pill="300 Messages Sorted",
+        headline_runs=[
+            ("Every message gets one clear label — and its own ", 31, False, False, WHITE, FONT_SERIF),
+            ("fix path.", 31, False, True, RED_BRIGHT, FONT_SERIF),
+        ],
+        page="05", source=SRC,
     )
-    # Crisp 100% stacked bar drawn natively
-    bar_y, bar_h = 2.15, 0.72
+
+    # Translucent proportional bar
     s_n = summary["counts_by_urgency"]["safety_urgent"]
     o_n = summary["counts_by_urgency"]["soon"]
     r_n = summary["counts_by_urgency"]["routine"]
     tot_n = summary["total_messages"]
-    w1 = CONTENT_W * (s_n / tot_n)
-    w2 = CONTENT_W * (o_n / tot_n)
-    w3 = CONTENT_W - w1 - w2
+    bw1 = CW * (s_n / tot_n)
+    bw2 = CW * (o_n / tot_n)
+    bw3 = CW - bw1 - bw2
+    by, bh = 2.12, 0.72
+    flat_rect(s, MX, by, bw1 - 0.04, bh, color=RED, alpha=92.0, radius=0.08)
+    textbox(s, MX, by, bw1 - 0.04, bh, f"{s_n}  ({s_n/tot_n:.0%})", size=15, bold=True, color=WHITE,
+            align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE)
+    flat_rect(s, MX + bw1, by, bw2 - 0.04, bh, color=AMBER, alpha=88.0, radius=0.08)
+    textbox(s, MX + bw1, by, bw2 - 0.04, bh, f"{o_n}  ({o_n/tot_n:.0%})", size=15, bold=True, color=WHITE,
+            align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE)
+    flat_rect(s, MX + bw1 + bw2, by, bw3, bh, color=SLATE, alpha=85.0, radius=0.08)
+    textbox(s, MX + bw1 + bw2, by, bw3, bh, f"{r_n}  ({r_n/tot_n:.0%})", size=15, bold=True, color=WHITE,
+            align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE)
 
-    rect(s, MARGIN_X, bar_y, w1 - 0.03, bar_h, fill_color=HEX_RED)
-    textbox(s, MARGIN_X, bar_y, w1 - 0.03, bar_h, f"{s_n}  ({s_n/tot_n:.0%})",
-            size=16, bold=True, color=HEX_WHITE, align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE)
-    rect(s, MARGIN_X + w1, bar_y, w2 - 0.03, bar_h, fill_color=HEX_AMBER_BAR)
-    textbox(s, MARGIN_X + w1, bar_y, w2 - 0.03, bar_h, f"{o_n}  ({o_n/tot_n:.0%})",
-            size=16, bold=True, color=HEX_WHITE, align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE)
-    rect(s, MARGIN_X + w1 + w2, bar_y, w3, bar_h, fill_color=HEX_SLATE)
-    textbox(s, MARGIN_X + w1 + w2, bar_y, w3, bar_h, f"{r_n}  ({r_n/tot_n:.0%})",
-            size=16, bold=True, color=HEX_WHITE, align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE)
-
-    # 3 flat editorial columns
-    tiers = [
-        ("SAFETY_URGENT  ·  FIX TODAY", str(s_n), "physical bays only", HEX_RED, HEX_RED_SOFT,
-         ["64 dashboard safety alert codes", "41 hidden brake / steering symptoms", "3 burnt, coolant, or seat-heat hazards"],
-         "Same-day tech + tow / do-not-drive call"),
-        ("SOON  ·  BOOK THIS WEEK", str(o_n), "48–72 hour target", HEX_AMBER, HEX_AMBER_SOFT,
-         ["Wipers blocking driver visibility", "Charge ports, door handles, no heat", "3 clipped advisor notes needing callback"],
-         "Priority booking (mobile / bay / remote)"),
-        ("ROUTINE  ·  STANDARD", str(r_n), "next available slot", HEX_SLATE, HEX_BAND,
-         ["Minor rattles & wiper squeaks", "App login loops & phone key tweaks", "Range & new-owner setup questions"],
-         "Standard queue or remote software fix"),
+    tiers6 = [
+        ("SAFETY_URGENT  ·  FIX TODAY", str(s_n), "physical bays only", RED_BRIGHT, RED,
+         ["64 dashboard safety alert codes", "41 hidden brake / steering texts", "3 burnt, coolant, or heat hazards"],
+         "Same-day tech + tow / do-not-drive"),
+        ("SOON  ·  BOOK THIS WEEK", str(o_n), "48–72 hour target", AMBER_SOFT, AMBER,
+         ["Wipers blocking driver view", "Charge ports, handles, no heat", "3 clipped advisor notes"],
+         "Priority mobile / bay / remote"),
+        ("ROUTINE  ·  STANDARD", str(r_n), "next available slot", SILVER, SLATE,
+         ["Minor rattles & wiper squeaks", "App login & phone key tweaks", "Range & setup questions"],
+         "Standard queue or remote fix"),
     ]
-    tw = (CONTENT_W - 0.60) / 3
-    for i, (kicker, big, unit, col, bgc, bullets, path) in enumerate(tiers):
-        x = MARGIN_X + i * (tw + 0.30)
-        y = 3.18
-        rect(s, x, y, tw, 2.72, fill_color=bgc)
-        rect(s, x, y, tw, 0.05, fill_color=col)
-        textbox(s, x + 0.28, y + 0.24, tw - 0.56, 0.24, kicker, size=8, bold=True,
-                color=col, font=FONT_MONO, letter_spacing_pt=0.6)
-        textbox(s, x + 0.28, y + 0.54, 1.30, 0.58, big, size=32, bold=True, color=HEX_INK)
-        textbox(s, x + 1.42, y + 0.72, tw - 1.65, 0.28, unit, size=9.5, color=HEX_MUTED)
-        by = y + 1.24
+    tw = (CW - 0.56) / 3
+    for i, (kicker, big, unit, col, tint, bullets, path) in enumerate(tiers6):
+        x = MX + i * (tw + 0.28)
+        y = 3.12
+        glass(s, x, y, tw, 2.82, tint=tint, alpha=9.0, border=tint, border_alpha=32.0, radius=0.05)
+        flat_rect(s, x + 0.28, y, 0.85, 0.045, color=tint)
+        textbox(s, x + 0.28, y + 0.22, tw - 0.56, 0.22, kicker, size=7.2, bold=True, color=col, letter_spacing_pt=0.8)
+        textbox(s, x + 0.28, y + 0.50, 1.25, 0.56, big, size=31, bold=True, color=WHITE)
+        textbox(s, x + 1.38, y + 0.69, tw - 1.62, 0.26, unit, size=9.0, color=MUTED)
+        iy = y + 1.24
         for b in bullets:
-            textbox(s, x + 0.28, by, tw - 0.56, 0.28, f"–  {b}", size=10, color=HEX_BODY)
-            by += 0.31
-        line_h(s, x + 0.28, y + 2.24, tw - 0.56, color=HEX_LINE, thickness_in=0.010)
-        textbox(s, x + 0.28, y + 2.34, tw - 0.56, 0.26, f"→  {path}", size=9.3, bold=True, color=col)
+            textbox(s, x + 0.28, iy, tw - 0.56, 0.28, f"–  {b}", size=9.4, color="#E5E7EB")
+            iy += 0.32
+        flat_rect(s, x + 0.28, y + 2.30, tw - 0.56, 0.008, color=WHITE, alpha=14.0)
+        textbox(s, x + 0.28, y + 2.40, tw - 0.56, 0.24, f"→  {path}", size=8.6, bold=True, color=col)
 
-    so_what_bar(
+    glass_takeaway(
         s, "SO WHAT",
-        "Safety faults go straight to physical bays, quick fixes route to mobile vans or remote checks, "
-        "and scarce lift capacity is never wasted on a password reset.",
+        "Safety faults claim physical bays first, quick fixes route to mobile vans or remote checks, "
+        "and scarce lift capacity is never spent on a password reset.",
     )
 
-    # ------------------------------------------------------------------
+    # ==================================================================
     # SLIDE 7 — WEEKLY SERVICE SCHEDULE (16–21 NOV)
-    # ------------------------------------------------------------------
+    # ==================================================================
     s = prs.slides.add_slide(blank)
     slide_chrome(
-        s,
-        eyebrow="Service schedule",
-        tag="16–21 November 2026",
-        headline="All 300 messages booked in one week — with 20 walk-in slots spared.",
-        page="06",
-        source=SRC,
+        s, bg_path=bg_right, t_white=t_white, zero_mark=zero_mark,
+        eyebrow="Service schedule", pill="16–21 Nov 2026",
+        headline_runs=[
+            ("All 300 messages booked — with ", 31, False, False, WHITE, FONT_SERIF),
+            ("20 walk-in slots spared.", 31, False, True, GREEN_SOFT, FONT_SERIF),
+        ],
+        page="06", source=SRC,
     )
-    textbox(s, MARGIN_X, 1.98, 8.6, 0.26,
-            "EXHIBIT 2  ·  BOOKED MESSAGES PER DAY BY URGENCY  (320 OPEN SLOTS → 300 BOOKED, 20 KEPT OPEN)",
-            size=8.5, bold=True, color=HEX_FAINT, font=FONT_MONO, letter_spacing_pt=0.4)
-    s.shapes.add_picture(str(sched_png), Inches(MARGIN_X - 0.14), Inches(2.26), height=Inches(3.68))
+    glass(s, MX, 2.08, 8.55, 3.92, tint=WHITE, alpha=5.5, border=WHITE, border_alpha=17.0, radius=0.04)
+    textbox(s, MX + 0.28, 2.22, 8.0, 0.22, "BOOKED MESSAGES PER DAY BY URGENCY  (320 OPEN → 300 BOOKED, 20 BUFFER)",
+            size=7.4, bold=True, color=MUTED, letter_spacing_pt=0.9)
+    s.shapes.add_picture(str(sched_png), Inches(MX + 0.14), Inches(2.46), height=Inches(3.40))
 
-    # Right summary column
-    kx, kw = 9.55, 3.03
-    rect(s, kx, 2.34, kw, 3.55, fill_color=HEX_BAND)
-    stats_sched = [
-        ("24 / 24", "Monday bays used by safety", HEX_RED),
-        ("84", "overflow cars on callback list", HEX_AMBER),
-        ("0", "double bookings", HEX_GREEN),
-        ("20", "Saturday walk-in buffer slots", HEX_GREEN),
+    kx, kw = MX + 8.83, CW - 8.83
+    glass(s, kx, 2.08, kw, 3.92, tint=WHITE, alpha=6.5, border=WHITE, border_alpha=19.0, radius=0.05)
+    krows = [
+        ("24 / 24", "Monday bays to safety", RED_BRIGHT),
+        ("84", "overflow cars on callback list", AMBER_SOFT),
+        ("0", "double bookings", GREEN_SOFT),
+        ("20", "Saturday walk-in buffer", GREEN_SOFT),
     ]
-    sy = 2.54
-    for i, (val, lbl, col) in enumerate(stats_sched):
-        textbox(s, kx + 0.28, sy, kw - 0.56, 0.42, val, size=22, bold=True, color=col)
-        textbox(s, kx + 0.28, sy + 0.39, kw - 0.56, 0.24, lbl, size=9.2, color=HEX_BODY)
-        if i < len(stats_sched) - 1:
-            line_h(s, kx + 0.28, sy + 0.72, kw - 0.56, color=HEX_LINE, thickness_in=0.008)
-        sy += 0.84
+    sy = 2.34
+    for i, (val, lbl, col) in enumerate(krows):
+        textbox(s, kx + 0.30, sy, kw - 0.60, 0.42, val, size=22, bold=True, color=col)
+        textbox(s, kx + 0.30, sy + 0.40, kw - 0.60, 0.24, lbl, size=8.6, color=SILVER)
+        if i < len(krows) - 1:
+            flat_rect(s, kx + 0.30, sy + 0.74, kw - 0.60, 0.008, color=WHITE, alpha=14.0)
+        sy += 0.89
 
-    so_what_bar(
+    glass_takeaway(
         s, "SO WHAT",
-        "Monday's 24 bays go exclusively to safety faults. The 84 unsafe cars that overflow take "
-        "the earliest Tue–Thu bays and land on today's callback worklist for do-not-drive outreach.",
+        "All 24 Monday bays go to safety faults. The 84 unsafe cars that overflow take the earliest "
+        "Tue–Thu bays and land on today's callback worklist for do-not-drive outreach.",
     )
 
-    # ------------------------------------------------------------------
-    # SLIDE 8 — TWO REAL-WORLD TRAPS WE FIXED (Dark)
-    # ------------------------------------------------------------------
+    # ==================================================================
+    # SLIDE 8 — TWO REAL-WORLD TRAPS WE FIXED
+    # ==================================================================
     s = prs.slides.add_slide(blank)
     slide_chrome(
-        s,
-        eyebrow="What testing uncovered",
-        tag="2 High-Impact Fixes",
-        headline="Checking real data exposed two quiet traps — and we fixed both.",
+        s, bg_path=bg_left, t_white=t_white, zero_mark=zero_mark,
+        eyebrow="What testing uncovered", pill="2 High-Impact Fixes",
+        headline_runs=[
+            ("Checking real data exposed two quiet traps — ", 31, False, False, WHITE, FONT_SERIF),
+            ("we fixed both.", 31, False, True, GREEN_SOFT, FONT_SERIF),
+        ],
         page="07",
         source="Verified in outputs/service_schedule.csv, tests/test_scheduling.py, and Tab 3 of app.py.",
-        dark=True,
     )
 
     traps = [
-        ("TRAP 01  ·  FAIRNESS IN BOOKING ORDER", "24 / 24", "Monday bays moved", HEX_RED_DARK,
+        ("TRAP 01  ·  BOOKING FAIRNESS", "24 / 24", "Monday bays changed", RED_BRIGHT, RED,
          "Message ID order wasn't arrival order.",
          "Booking by numerical message ID quietly pushed 14 earlier-arriving safety faults "
          "to Tuesday and Wednesday behind newer messages.",
-         "FIX  ·  Switched scheduler to oldest received_at first — drivers who waited longest "
-         "get Monday bays first. Locked in with an automated test."),
-        ("TRAP 02  ·  UNCONTACTED UNSAFE CARS", "84", "overflow cars today", HEX_AMBER_DARK,
+         "FIX  ·  Switched scheduler to oldest received_at first so drivers who waited longest "
+         "get Monday bays first — locked in by automated test."),
+        ("TRAP 02  ·  UNCONTACTED UNSAFE CARS", "84", "overflow cars today", AMBER_SOFT, AMBER,
          "A Tuesday booking doesn't warn the driver today.",
          "Monday only has 24 physical bays, so 84 unsafe vehicles overflow. A static CSV "
-         "cannot tell an advisor which drivers have actually been called or towed.",
+         "cannot show advisors who has actually been called or towed.",
          "FIX  ·  Added an editable Callback Worklist (uncalled / called / towed / voicemail) "
-         "with a live Uncalled counter and CSV export in Streamlit."),
+         "with a live Uncalled counter and CSV export."),
     ]
-    trw = (CONTENT_W - 0.45) / 2
-    for i, (kicker, big, unit, col, ttl, body, fix) in enumerate(traps):
-        x = MARGIN_X + i * (trw + 0.45)
+    trw = (CW - 0.44) / 2
+    for i, (kicker, big, unit, col, tint, ttl, body, fix) in enumerate(traps):
+        x = MX + i * (trw + 0.44)
         y = 2.18
-        rect(s, x, y, trw, 4.30, fill_color=HEX_DARK_SURF, line_color=HEX_DARK_LINE, line_pt=0.75)
-        rect(s, x, y, trw, 0.05, fill_color=col)
-        textbox(s, x + 0.42, y + 0.34, trw - 0.84, 0.24, kicker, size=8.5, bold=True,
-                color=col, font=FONT_MONO, letter_spacing_pt=0.8)
-        textbox(s, x + 0.42, y + 0.72, 2.3, 0.78, big, size=44, bold=True, color=col)
-        textbox(s, x + 0.42, y + 1.50, trw - 0.84, 0.28, unit, size=10.5, color="#9CA3AF", font=FONT_MONO)
-        line_h(s, x + 0.42, y + 1.94, trw - 0.84, color=HEX_DARK_LINE, thickness_in=0.010)
-        textbox(s, x + 0.42, y + 2.16, trw - 0.84, 0.36, ttl, size=14, bold=True, color=HEX_WHITE)
-        textbox(s, x + 0.42, y + 2.58, trw - 0.84, 0.76, body, size=10.8, color="#A1AAB5", line_spacing=1.42)
-        rect(s, x + 0.42, y + 3.44, trw - 0.84, 0.62, fill_color="#101E16")
-        rect(s, x + 0.42, y + 3.44, 0.055, 0.62, fill_color=HEX_GREEN_DARK)
-        textbox(s, x + 0.60, y + 3.53, trw - 1.15, 0.44, fix, size=9.2, color="#BBF7D0",
-                valign=MSO_ANCHOR.MIDDLE, line_spacing=1.28)
+        glass(s, x, y, trw, 4.34, tint=WHITE, alpha=6.5, border=WHITE, border_alpha=18.0, radius=0.05)
+        flat_rect(s, x + 0.42, y, 1.15, 0.048, color=tint)
+        textbox(s, x + 0.42, y + 0.34, trw - 0.84, 0.24, kicker, size=7.8, bold=True, color=col, letter_spacing_pt=1.3)
+        textbox(s, x + 0.42, y + 0.72, 2.8, 0.78, big, size=42, bold=True, color=col)
+        textbox(s, x + 0.42, y + 1.48, trw - 0.84, 0.26, unit, size=9.8, color=MUTED)
+        flat_rect(s, x + 0.42, y + 1.92, trw - 0.84, 0.010, color=WHITE, alpha=14.0)
+        textbox(s, x + 0.42, y + 2.14, trw - 0.84, 0.36, ttl, size=13.2, bold=True, color=WHITE)
+        textbox(s, x + 0.42, y + 2.58, trw - 0.84, 0.76, body, size=9.8, color=SILVER, line_spacing=1.45)
+        glass(s, x + 0.42, y + 3.44, trw - 0.84, 0.66, tint=GREEN, alpha=12.0,
+              border=GREEN, border_alpha=38.0, radius=0.12, top_sheen=False)
+        textbox(s, x + 0.62, y + 3.52, trw - 1.24, 0.50, fix, size=8.6, color="#DCFCE7",
+                valign=MSO_ANCHOR.MIDDLE, line_spacing=1.32)
 
-    # ------------------------------------------------------------------
+    # ==================================================================
     # SLIDE 9 — LIVE STREAMLIT PRODUCT PREVIEW
-    # ------------------------------------------------------------------
+    # ==================================================================
     s = prs.slides.add_slide(blank)
     slide_chrome(
-        s,
-        eyebrow="Live queue page",
-        tag="Streamlit  ·  app.py",
-        headline="One screen for the morning shift — plus a paste box to test any message.",
+        s, bg_path=bg_dual, t_white=t_white, zero_mark=zero_mark,
+        eyebrow="Live queue page", pill="Streamlit  ·  app.py",
+        headline_runs=[
+            ("One screen for the morning shift — plus a ", 31, False, False, WHITE, FONT_SERIF),
+            ("live paste box.", 31, False, True, RED_BRIGHT, FONT_SERIF),
+        ],
         page="08",
-        source="4 tabs: Morning Queue (300) · Live Paste Box · Weekly Schedule & Callback Worklist · Safety Report & 18 Acceptance Tests.",
+        source="4 tabs: Morning Queue (300)  ·  Live Paste Box  ·  Weekly Schedule & Callback Worklist  ·  Safety Report & 18 Acceptance Tests.",
     )
 
-    # Minimal crisp browser shell
-    bx, by, bw, bh = MARGIN_X, 2.08, CONTENT_W, 3.92
-    rect(s, bx, by, bw, bh, fill_color=HEX_BAND, line_color=HEX_LINE, line_pt=1.0)
-    rect(s, bx, by, bw, 0.40, fill_color=HEX_DARK)
-    textbox(s, bx + 0.24, by, 6.0, 0.40, "localhost:8501  ·  Morning Fault Queue | tesla.zero",
-            size=8.5, color="#D1D5DB", font=FONT_MONO, valign=MSO_ANCHOR.MIDDLE)
-    textbox(s, bx + bw - 2.6, by, 2.36, 0.40, "32 / 32 TESTS PASSING",
-            size=8, bold=True, color=HEX_GREEN_DARK, font=FONT_MONO,
-            align=PP_ALIGN.RIGHT, valign=MSO_ANCHOR.MIDDLE)
+    bx, by, bw, bh = MX, 2.08, CW, 3.92
+    glass(s, bx, by, bw, bh, tint=WHITE, alpha=6.5, border=WHITE, border_alpha=22.0, radius=0.04)
+    flat_rect(s, bx + 0.01, by + 0.01, bw - 0.02, 0.42, color="#000000", alpha=45.0)
+    s.shapes.add_picture(str(t_red), Inches(bx + 0.22), Inches(by + 0.11), height=Inches(0.20))
+    textbox(s, bx + 0.52, by + 0.01, 5.8, 0.42, "localhost:8501   ·   Morning Fault Queue  |  Tesla Zero",
+            size=8.2, color=SILVER, valign=MSO_ANCHOR.MIDDLE)
+    textbox(s, bx + bw - 2.6, by + 0.01, 2.34, 0.42, "●  32 / 32 TESTS PASSING",
+            size=7.6, bold=True, color=GREEN_SOFT, align=PP_ALIGN.RIGHT, valign=MSO_ANCHOR.MIDDLE)
 
-    # Top KPI row inside app
-    app_kpis = [
-        ("300", "Overnight msgs", HEX_INK),
-        ("108", "safety_urgent", HEX_RED),
-        ("82", "soon", HEX_AMBER),
-        ("24 / 24", "Mon bays", HEX_INK),
-        ("60 / 60", "Hannah recall", HEX_GREEN),
-    ]
+    akpis = [("300", "Overnight msgs", WHITE), ("108", "safety_urgent", RED_BRIGHT),
+             ("82", "soon", AMBER_SOFT), ("24 / 24", "Mon bays", WHITE), ("60 / 60", "Hannah recall", GREEN_SOFT)]
     akw = (bw - 0.56 - 0.14 * 4) / 5
-    for i, (v, k, c) in enumerate(app_kpis):
+    for i, (v, k, c) in enumerate(akpis):
         x = bx + 0.28 + i * (akw + 0.14)
-        rect(s, x, by + 0.56, akw, 0.64, fill_color=HEX_WHITE, line_color=HEX_LINE, line_pt=0.6)
-        textbox(s, x + 0.16, by + 0.62, akw - 0.32, 0.32, v, size=14.5, bold=True, color=c)
-        textbox(s, x + 0.16, by + 0.94, akw - 0.32, 0.20, k, size=7.8, color=HEX_MUTED, font=FONT_MONO)
+        glass(s, x, by + 0.58, akw, 0.62, tint=WHITE, alpha=6.0, border=WHITE, border_alpha=14.0, radius=0.14, top_sheen=False)
+        textbox(s, x + 0.18, by + 0.64, akw - 0.36, 0.28, v, size=14, bold=True, color=c)
+        textbox(s, x + 0.18, by + 0.94, akw - 0.36, 0.18, k, size=7.2, color=MUTED)
 
-    # Left panel: Morning Queue table
-    plx, plw = bx + 0.28, 6.72
-    ply, plh = by + 1.38, 2.28
-    rect(s, plx, ply, plw, plh, fill_color=HEX_WHITE, line_color=HEX_LINE, line_pt=0.6)
-    textbox(s, plx + 0.22, ply + 0.14, plw - 0.44, 0.24, "TAB 1  ·  MORNING QUEUE (OLDEST RECEIVED_AT FIRST)",
-            size=8, bold=True, color=HEX_SLATE, font=FONT_MONO, letter_spacing_pt=0.5)
+    plx, plw, ply, plh = bx + 0.28, 6.80, by + 1.38, 2.26
+    glass(s, plx, ply, plw, plh, tint=WHITE, alpha=5.0, border=WHITE, border_alpha=14.0, radius=0.06, top_sheen=False)
+    textbox(s, plx + 0.22, ply + 0.14, plw - 0.44, 0.22, "TAB 1  ·  MORNING QUEUE (OLDEST RECEIVED_AT FIRST)",
+            size=7.2, bold=True, color=MUTED, letter_spacing_pt=0.8)
     qrows = [
-        ("#1", "SAFETY", HEX_RED, "MSG-10202", "BRK_w003  ·  Mon 07:00 bay (120m)"),
-        ("#2", "SAFETY", HEX_RED, "MSG-10101", "NONE  ·  hidden steering pull (Mon 08:00)"),
-        ("#191", "SOON", HEX_AMBER, "MSG-10301", "WIP_w001  ·  angry wiper (mobile)"),
-        ("#192", "SOON", HEX_AMBER, "MSG-10305", "UI_a004  ·  furious reboot (remote)"),
-        ("#299", "ROUTINE", HEX_SLATE, "MSG-10293", "NONE  ·  seat memory reset"),
+        ("#1", "SAFETY", RED_BRIGHT, "MSG-10202", "BRK_w003 · Mon 07:00 bay (120m)"),
+        ("#2", "SAFETY", RED_BRIGHT, "MSG-10101", "NONE · hidden steering pull (Mon 08:00)"),
+        ("#191", "SOON", AMBER_SOFT, "MSG-10301", "WIP_w001 · angry wiper (mobile)"),
+        ("#192", "SOON", AMBER_SOFT, "MSG-10305", "UI_a004 · furious reboot (remote)"),
+        ("#299", "ROUTINE", SILVER, "MSG-10293", "NONE · seat memory reset"),
     ]
     ry = ply + 0.44
     for rnum, rtag, rcol, rmid, rdesc in qrows:
         if rtag == "SAFETY":
-            rect(s, plx + 0.18, ry, plw - 0.36, 0.33, fill_color=HEX_RED_SOFT)
-        textbox(s, plx + 0.26, ry + 0.06, 0.56, 0.21, rnum, size=8.5, bold=True, color=HEX_MUTED, font=FONT_MONO)
-        textbox(s, plx + 0.86, ry + 0.06, 0.84, 0.21, rtag, size=7.8, bold=True, color=rcol, font=FONT_MONO)
-        textbox(s, plx + 1.76, ry + 0.06, 1.15, 0.21, rmid, size=8.5, bold=True, color=HEX_INK, font=FONT_MONO)
-        textbox(s, plx + 2.98, ry + 0.06, 3.55, 0.21, rdesc, size=8.5, color=HEX_BODY)
-        ry += 0.36
+            flat_rect(s, plx + 0.18, ry, plw - 0.36, 0.32, color=RED, alpha=18.0, radius=0.14)
+        textbox(s, plx + 0.26, ry + 0.06, 0.56, 0.20, rnum, size=8.0, bold=True, color=MUTED)
+        textbox(s, plx + 0.84, ry + 0.06, 0.84, 0.20, rtag, size=7.2, bold=True, color=rcol)
+        textbox(s, plx + 1.72, ry + 0.06, 1.15, 0.20, rmid, size=8.0, bold=True, color=WHITE)
+        textbox(s, plx + 2.94, ry + 0.06, 3.68, 0.20, rdesc, size=8.0, color=SILVER)
+        ry += 0.35
 
-    # Right panel: Live Paste Box + Callback tracker
     prx, prw = plx + plw + 0.20, bw - 0.56 - plw - 0.20
-    rect(s, prx, ply, prw, 1.44, fill_color=HEX_WHITE, line_color=HEX_LINE, line_pt=0.6)
+    glass(s, prx, ply, prw, 1.44, tint=WHITE, alpha=5.0, border=WHITE, border_alpha=14.0, radius=0.06, top_sheen=False)
     textbox(s, prx + 0.22, ply + 0.14, prw - 0.44, 0.22, "TAB 2  ·  LIVE PASTE BOX → MSG-10309",
-            size=8, bold=True, color=HEX_SLATE, font=FONT_MONO, letter_spacing_pt=0.4)
-    rect(s, prx + 0.22, ply + 0.42, prw - 0.44, 0.88, fill_color=HEX_RED_SOFT, line_color=HEX_RED_LINE, line_pt=0.7)
+            size=7.2, bold=True, color=MUTED, letter_spacing_pt=0.6)
+    glass(s, prx + 0.22, ply + 0.42, prw - 0.44, 0.88, tint=RED, alpha=16.0,
+          border=RED, border_alpha=48.0, radius=0.10, top_sheen=False)
     rich_textbox(
         s, prx + 0.34, ply + 0.50, prw - 0.68, 0.72,
         [
-            ("SAFETY_URGENT  ·  immediate escalation\n", 9, True, HEX_RED, FONT_MONO),
-            ("Position: #109 of 301  (ahead of 192 non-safety)\n", 8.8, False, HEX_INK, FONT_SANS),
-            ("Signals: soft pedal + grinding at stop\n", 8.8, False, HEX_BODY, FONT_SANS),
-            ("Slot: SLOT-0316 (120m bay) + callback today", 8.8, True, HEX_INK, FONT_SANS),
+            ("SAFETY_URGENT  ·  immediate escalation\n", 8.6, True, False, RED_BRIGHT, FONT_SANS),
+            ("Position: #109 of 301 (ahead of 192 non-safety)\n", 8.2, False, False, WHITE, FONT_SANS),
+            ("Signals: soft pedal + grinding at stop\n", 8.2, False, False, SILVER, FONT_SANS),
+            ("Slot: SLOT-0316 (120m bay) + callback today", 8.2, True, False, WHITE, FONT_SANS),
         ],
-        line_spacing=1.22,
+        line_spacing=1.24,
     )
 
-    rect(s, prx, ply + 1.56, prw, 0.72, fill_color=HEX_WHITE, line_color=HEX_LINE, line_pt=0.6)
-    textbox(s, prx + 0.22, ply + 1.66, prw - 0.44, 0.20, "TAB 3  ·  CALLBACK WORKLIST",
-            size=8, bold=True, color=HEX_SLATE, font=FONT_MONO)
+    glass(s, prx, ply + 1.56, prw, 0.70, tint=WHITE, alpha=5.0, border=WHITE, border_alpha=14.0, radius=0.08, top_sheen=False)
+    textbox(s, prx + 0.22, ply + 1.66, prw - 0.44, 0.18, "TAB 3  ·  CALLBACK WORKLIST",
+            size=7.2, bold=True, color=MUTED, letter_spacing_pt=0.6)
     rich_textbox(
-        s, prx + 0.22, ply + 1.90, prw - 0.44, 0.28,
+        s, prx + 0.22, ply + 1.89, prw - 0.44, 0.26,
         [
-            ("Uncalled: ", 9.5, True, HEX_BODY, FONT_SANS),
-            ("84", 9.5, True, HEX_RED, FONT_MONO),
-            ("   ·   Called: ", 9.5, False, HEX_MUTED, FONT_SANS),
-            ("0", 9.5, True, HEX_INK, FONT_MONO),
-            ("   ·   Towed: ", 9.5, False, HEX_MUTED, FONT_SANS),
-            ("0", 9.5, True, HEX_INK, FONT_MONO),
+            ("Uncalled: ", 8.8, True, False, SILVER, FONT_SANS),
+            ("84", 8.8, True, False, RED_BRIGHT, FONT_SANS),
+            ("   ·   Called: ", 8.8, False, False, MUTED, FONT_SANS),
+            ("0", 8.8, True, False, WHITE, FONT_SANS),
+            ("   ·   Towed: ", 8.8, False, False, MUTED, FONT_SANS),
+            ("0", 8.8, True, False, WHITE, FONT_SANS),
         ],
     )
 
-    so_what_bar(
+    glass_takeaway(
         s, "LAUNCH",
         "Run locally with  streamlit run app.py  — filter the queue, test new messages live, "
-        "and track advisor callbacks without editing a spreadsheet.",
+        "and track advisor callbacks without touching a spreadsheet.",
     )
 
-    # ------------------------------------------------------------------
-    # SLIDE 10 — KEY INSIGHTS (Dark 2x2)
-    # ------------------------------------------------------------------
+    # ==================================================================
+    # SLIDE 10 — KEY INSIGHTS (2x2 glass tiles)
+    # ==================================================================
     s = prs.slides.add_slide(blank)
     slide_chrome(
-        s,
-        eyebrow="Key insights",
-        tag="4 Lessons",
-        headline="Four lessons that keep real drivers safe.",
+        s, bg_path=bg_right, t_white=t_white, zero_mark=zero_mark,
+        eyebrow="Key insights", pill="4 Lessons",
+        headline_runs=[
+            ("Four lessons that keep real ", 31, False, False, WHITE, FONT_SERIF),
+            ("drivers safe.", 31, False, True, RED_BRIGHT, FONT_SERIF),
+        ],
         page="09",
         source=f"OpenRouter free-tier run: {or_sum['llm_success_count']}/{or_sum['llm_success_count']} live calls succeeded (0 guardrail overrides) before 50/day cap.",
-        dark=True,
     )
 
     lessons = [
         ("01", "Tone hides danger",
          "Polite emails can mask failing brakes; furious calls can be squeaky wipers. Sort by fault risk, never the driver's volume."),
         ("02", "Rules protect the AI",
-         "The free model agreed on every live safety fault (36/36). Deterministic guardrails guarantee 100% safety even after a free quota runs out."),
+         "The free model agreed on every live safety fault (36/36). Deterministic guardrails guarantee 100% safety even when a free quota caps."),
         ("03", "Fairness needs real timestamps",
-         "Numerical message IDs looked tidy — until we checked the clock and found 14 earlier drivers waiting behind newer messages."),
+         "Numerical message IDs looked tidy — until checking the clock showed 14 earlier drivers waiting behind newer messages."),
         ("04", "A slot isn't the whole job",
-         "When Monday's 24 bays fill up, the tool has to help advisors reach the other 84 unsafe cars today — not leave them in a static export."),
+         "When Monday's 24 bays fill up, advisors need a live callback tracker to warn the other 84 drivers today — not a static CSV."),
     ]
-    lw = (CONTENT_W - 0.40) / 2
-    lh = 1.94
+    lw, lh = (CW - 0.40) / 2, 1.98
     for i, (num, ttl, desc) in enumerate(lessons):
-        col = i % 2
-        row = i // 2
-        x = MARGIN_X + col * (lw + 0.40)
-        y = 2.22 + row * (lh + 0.34)
-        rect(s, x, y, lw, lh, fill_color=HEX_DARK_SURF, line_color=HEX_DARK_LINE, line_pt=0.75)
-        textbox(s, x + 0.36, y + 0.34, 0.72, 0.44, num, size=20, bold=True,
-                color=HEX_RED_DARK, font=FONT_MONO)
-        textbox(s, x + 1.12, y + 0.36, lw - 1.48, 0.38, ttl, size=15, bold=True, color=HEX_WHITE)
-        textbox(s, x + 1.12, y + 0.84, lw - 1.48, 0.88, desc, size=11, color="#A1AAB5", line_spacing=1.42)
+        col, row = i % 2, i // 2
+        x = MX + col * (lw + 0.40)
+        y = 2.18 + row * (lh + 0.34)
+        glass(s, x, y, lw, lh, tint=WHITE, alpha=6.5, border=WHITE, border_alpha=18.0, radius=0.06)
+        textbox(s, x + 0.36, y + 0.36, 0.72, 0.46, num, size=24, italic=True,
+                color=RED_BRIGHT, font=FONT_SERIF)
+        textbox(s, x + 1.12, y + 0.40, lw - 1.48, 0.36, ttl, size=13.5, bold=True, color=WHITE)
+        textbox(s, x + 1.12, y + 0.86, lw - 1.48, 0.84, desc, size=9.8, color=SILVER, line_spacing=1.45)
 
-    # ------------------------------------------------------------------
+    # ==================================================================
     # SLIDE 11 — NOW / NEXT / LATER ROADMAP
-    # ------------------------------------------------------------------
+    # ==================================================================
     s = prs.slides.add_slide(blank)
     slide_chrome(
-        s,
-        eyebrow="What's next",
-        tag="Roadmap & Ask",
-        headline="From working prototype to every service center morning.",
+        s, bg_path=bg_cover, t_white=t_white, zero_mark=zero_mark,
+        eyebrow="What's next", pill="Roadmap & Ask",
+        headline_runs=[
+            ("From working prototype to every ", 31, False, False, WHITE, FONT_SERIF),
+            ("service center morning.", 31, False, True, RED_BRIGHT, FONT_SERIF),
+        ],
         page="10",
         source="GitHub: github.com/sriharideveloper/tesla.zero  ·  Secrets excluded (.env gitignored).",
     )
@@ -955,34 +854,38 @@ def build_deck() -> Path:
             "Roll out across every regional service center",
         ]),
     ]
-    pw_r = (CONTENT_W - 0.90) / 3
+    pw_r = (CW - 0.86) / 3
     for i, (badge, ttl, active, items) in enumerate(phases):
-        x = MARGIN_X + i * (pw_r + 0.45)
-        y = 2.22
-        rect(
-            s, x, y, pw_r, 3.60,
-            fill_color=HEX_WHITE if active else HEX_BAND,
-            line_color=HEX_INK if active else HEX_LINE,
-            line_pt=1.8 if active else 0.75,
+        x = MX + i * (pw_r + 0.43)
+        y = 2.16
+        glass(
+            s, x, y, pw_r, 3.70,
+            tint=RED if active else WHITE,
+            alpha=10.5 if active else 5.5,
+            border=RED if active else WHITE,
+            border_alpha=46.0 if active else 17.0,
+            border_pt=1.2 if active else 0.85,
+            radius=0.05,
         )
-        rect(s, x + 0.30, y + 0.30, 1.48, 0.30, fill_color=HEX_RED if active else "#DDE3EA")
-        textbox(s, x + 0.30, y + 0.30, 1.48, 0.30, badge, size=7.8, bold=True,
-                color=HEX_WHITE if active else HEX_SLATE, font=FONT_MONO,
-                align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE)
-        textbox(s, x + 0.30, y + 0.78, pw_r - 0.60, 0.40, ttl, size=16, bold=True, color=HEX_INK)
+        flat_rect(s, x + 0.30, y + 0.30, 1.48, 0.28,
+                  color=RED if active else WHITE, alpha=95.0 if active else 14.0, radius=0.42)
+        textbox(s, x + 0.30, y + 0.30, 1.48, 0.28, badge, size=7.2, bold=True,
+                color=WHITE if active else SILVER, align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE,
+                letter_spacing_pt=0.8)
+        textbox(s, x + 0.30, y + 0.78, pw_r - 0.60, 0.40, ttl, size=18.5,
+                color=WHITE, font=FONT_SERIF)
         iy = y + 1.38
         for item in items:
-            textbox(s, x + 0.30, iy, 0.22, 0.30, "–", size=10.5, color=HEX_FAINT)
-            textbox(s, x + 0.52, iy, pw_r - 0.80, 0.44, item, size=10.3,
-                    color=HEX_BODY, line_spacing=1.26)
-            iy += 0.52
+            textbox(s, x + 0.30, iy, 0.20, 0.26, "–", size=9.6, color=RED_BRIGHT if active else MUTED)
+            textbox(s, x + 0.50, iy, pw_r - 0.78, 0.44, item, size=9.4, color="#E5E7EB", line_spacing=1.32)
+            iy += 0.53
         if i < 2:
-            textbox(s, x + pw_r + 0.05, y + 1.56, 0.35, 0.40, "→",
-                    size=18, bold=True, color=HEX_FAINT, align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE)
+            textbox(s, x + pw_r + 0.04, y + 1.60, 0.35, 0.40, "→",
+                    size=16, bold=True, color=FAINT, align=PP_ALIGN.CENTER, valign=MSO_ANCHOR.MIDDLE)
 
-    so_what_bar(
+    glass_takeaway(
         s, "THE ASK",
-        "Run a two-week pilot at Fremont Service Center, measuring time-to-first-call on safety faults "
+        "Run a two-week pilot at Fremont Service Center, measuring safety time-to-first-call "
         "and confirming zero missed brake or steering warnings before scaling.",
     )
 
