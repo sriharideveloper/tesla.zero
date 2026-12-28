@@ -18,3 +18,8 @@ Thumbs.db
 # Incremental LLM run checkpoints
 outputs/*checkpoint*.jsonl
 
+# Local slide render cache & downloaded fonts
+presentation/preview/
+presentation/charts/
+presentation/fonts/
+

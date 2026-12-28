@@ -188,9 +188,13 @@ streamlit run app.py
 
 ## 9. Executive Presentation Deck
 
-Self-contained animated 11-slide HTML deck (zero external dependencies, keyboard `←`/`→` navigation) combining the executive storytelling structure of the DoorDash diagnostic deck and the visual product rhythm of the Shopify analytics deck:
+Minimal, Swiss-editorial 11-slide decks using **Geist** + **Geist Mono**, built directly from the live numbers in `outputs/*.json`:
 
-- [`presentation/tesla_zero_morning_fault_queue_deck.html`](./presentation/tesla_zero_morning_fault_queue_deck.html) — covers the problem (`#299/300` brake fault behind 191 non-safety messages), real driver quotes, the **38% → 100%** recall jump vs. Hannah's 60 hand-checked messages, 5-step flow, 300-row breakdown, weekly schedule (`24/24` Monday bays, 20-slot walk-in buffer), the two real-world traps (`received_at` FIFO + `84`-car callback worklist), live Streamlit preview (`MSG-10309`), key lessons, and Now / Next / Later roadmap.
+- [`presentation/tesla_zero_morning_fault_queue.pptx`](./presentation/tesla_zero_morning_fault_queue.pptx) — native PowerPoint (16:9 widescreen, Geist + Geist Mono, 300-DPI Geist-typeset charts, visually verified via PowerPoint export)
+- [`presentation/build_deck_pptx.py`](./presentation/build_deck_pptx.py) — reproducible `python-pptx` + `matplotlib` deck builder
+- [`presentation/tesla_zero_morning_fault_queue_deck.html`](./presentation/tesla_zero_morning_fault_queue_deck.html) — self-contained animated HTML version (keyboard `←`/`→` navigation)
+
+Covers the problem (`#299/300` brake fault behind 191 non-safety messages), real driver quotes, the **38% → 100%** recall jump vs. Hannah's 60 hand-checked messages, 5-step flow, 300-row breakdown, weekly schedule (`24/24` Monday bays, 20-slot walk-in buffer), the two real-world traps (`received_at` FIFO + `84`-car callback worklist), live Streamlit preview (`MSG-10309`), key lessons, and Now / Next / Later roadmap.
 
 
 
