@@ -22,5 +22,6 @@ outputs/*checkpoint*.jsonl
 presentation/preview/
 presentation/charts/
 presentation/assets/
+presentation/assets_light/
 presentation/fonts/
 
